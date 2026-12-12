@@ -1,0 +1,3606 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Exter Smooth Zoom Pro</title>
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS & LIQUID GLASS SYSTEM VARIABLES
+       ========================================================================== */
+    :root {
+      --glass-bg: rgba(24, 31, 48, 0.36);
+      --glass-bg-elevated: rgba(16, 21, 34, 0.84);
+      --glass-bg-card: rgba(255, 255, 255, 0.065);
+      --glass-border: rgba(255, 255, 255, 0.28);
+      --glass-border-subtle: rgba(255, 255, 255, 0.14);
+      --glass-highlight: inset 0 1px 1px rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(255, 255, 255, 0.14);
+      --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+      --glass-blur: blur(22px) saturate(165%);
+      --active-pill-bg: rgba(246, 248, 255, 0.95);
+      --active-pill-text: #0f1422;
+      --text-primary: #ffffff;
+      --text-secondary: rgba(255, 255, 255, 0.76);
+      --text-muted: rgba(255, 255, 255, 0.54);
+      --accent-glow: 0 0 20px rgba(255, 255, 255, 0.58);
+      --accent-gold: #ffd43b;
+      --accent-blue: #4dabf7;
+      --accent-green: #34c759;
+      --accent-red: #ff453a;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* Non-Liquid Glass (Solid Matte Mode) */
+    body.matte-mode {
+      --glass-bg: rgba(14, 16, 22, 0.94);
+      --glass-bg-elevated: rgba(10, 12, 17, 0.98);
+      --glass-bg-card: rgba(255, 255, 255, 0.05);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --glass-highlight: none;
+      --glass-blur: none;
+      --active-pill-bg: #ffffff;
+      --accent-glow: none;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #040508;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ==========================================================================
+       2. APP SHELL & RESPONSIVE VIEWPORT FRAME
+       ========================================================================== */
+    .app-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      max-width: 480px;
+      max-height: 960px;
+      background: #080c18;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    @media (min-width: 520px) {
+      .app-shell {
+        height: 94vh;
+        border-radius: 44px;
+        border: 2px solid rgba(255, 255, 255, 0.2);
+        box-shadow: 0 30px 90px rgba(0, 0, 0, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+      }
+    }
+
+    /* ==========================================================================
+       3. GPU-ACCELERATED VIEWFINDER STAGE
+       ========================================================================== */
+    .viewfinder-stage {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a101f;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    .camera-media-transform {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transform-origin: center center;
+      transform: translate3d(0, 0, 0) scale(1);
+      will-change: transform, filter;
+      backface-visibility: hidden;
+    }
+
+    #cameraVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    #cameraVideo.mirrored {
+      transform: scaleX(-1);
+    }
+
+    /* Scenic Fallback when WebRTC camera is denied or unavailable */
+    #fallbackScene {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      background: linear-gradient(180deg, #1b3686 0%, #3454b4 32%, #6e5c9f 56%, #da6d44 75%, #ff9f2d 91%, #ffd452 100%);
+    }
+    #fallbackScene.active {
+      display: block;
+    }
+
+    /* Portrait Mode Optical Depth Vignette */
+    .portrait-vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0;
+      background: radial-gradient(circle at 50% 42%, transparent 35%, rgba(6, 10, 20, 0.52) 100%);
+      transition: opacity 0.3s ease;
+    }
+    .app-shell.mode-potret .portrait-vignette {
+      opacity: 1;
+    }
+
+    /* Aspect Ratio Masks */
+    .aspect-mask {
+      position: absolute;
+      left: 0;
+      right: 0;
+      background: rgba(3, 5, 10, 0.92);
+      z-index: 3;
+      pointer-events: none;
+      transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      height: 0;
+    }
+    .aspect-mask.top { top: 0; }
+    .aspect-mask.bottom { bottom: 0; }
+
+    /* Cinema Bars for Sinematik Mode */
+    .cinema-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 0;
+      background: #000000;
+      z-index: 4;
+      pointer-events: none;
+      transition: height 0.32s ease;
+    }
+    .cinema-bar.top { top: 0; }
+    .cinema-bar.bottom { bottom: 0; }
+    .app-shell.mode-sinematik .cinema-bar {
+      height: 11%;
+    }
+
+    /* ==========================================================================
+       4. VIEWFINDER OVERLAYS: BRACKETS, GRID, SPIRIT LEVEL, TAP FOCUS & HISTOGRAM
+       ========================================================================== */
+    .reticle-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .corner-bracket {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border-color: rgba(255, 255, 255, 0.94);
+      border-style: solid;
+      filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+    }
+    .corner-tl { top: 14.5%; left: 16px; border-width: 2.2px 0 0 2.2px; border-top-left-radius: 6px; }
+    .corner-tr { top: 14.5%; right: 16px; border-width: 2.2px 2.2px 0 0; border-top-right-radius: 6px; }
+    .corner-bl { bottom: 27.5%; left: 16px; border-width: 0 0 2.2px 2.2px; border-bottom-left-radius: 6px; }
+    .corner-br { bottom: 27.5%; right: 16px; border-width: 0 2.2px 2.2px 0; border-bottom-right-radius: 6px; }
+
+    .center-crosshair {
+      position: absolute;
+      top: 41.5%;
+      left: 50%;
+      width: 30px;
+      height: 30px;
+      transform: translate(-50%, -50%);
+      opacity: 0.9;
+      filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+    }
+
+    /* Rule of Thirds Grid */
+    .composition-grid {
+      position: absolute;
+      inset: 14.5% 16px 27.5% 16px;
+      display: none;
+      pointer-events: none;
+      z-index: 4;
+    }
+    .composition-grid.visible {
+      display: block;
+    }
+    .grid-line-v1, .grid-line-v2, .grid-line-h1, .grid-line-h2 {
+      position: absolute;
+      background: rgba(255, 255, 255, 0.24);
+      box-shadow: 0 0 2px rgba(0, 0, 0, 0.35);
+    }
+    .grid-line-v1 { left: 33.33%; top: 0; bottom: 0; width: 1px; }
+    .grid-line-v2 { left: 66.66%; top: 0; bottom: 0; width: 1px; }
+    .grid-line-h1 { top: 33.33%; left: 0; right: 0; height: 1px; }
+    .grid-line-h2 { top: 66.66%; left: 0; right: 0; height: 1px; }
+
+    /* Electronic Spirit Level */
+    .spirit-level {
+      position: absolute;
+      top: 41.5%;
+      left: 50%;
+      width: 140px;
+      height: 2px;
+      transform: translate(-50%, -50%);
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .spirit-level.visible {
+      display: flex;
+    }
+    .level-wing {
+      width: 34px;
+      height: 1.5px;
+      background: rgba(255, 255, 255, 0.55);
+    }
+    .level-bar {
+      width: 54px;
+      height: 2px;
+      background: var(--accent-gold);
+      border-radius: 2px;
+      transition: transform 0.1s ease-out, background 0.2s ease;
+    }
+    .level-bar.leveled {
+      background: var(--accent-green);
+      box-shadow: 0 0 8px rgba(52, 199, 89, 0.8);
+    }
+
+    /* Pano Horizon Guide */
+    .pano-guide {
+      position: absolute;
+      top: 45%;
+      left: 18px;
+      right: 18px;
+      height: 52px;
+      border-top: 1px dashed rgba(255, 212, 59, 0.75);
+      border-bottom: 1px dashed rgba(255, 212, 59, 0.75);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 6;
+      pointer-events: none;
+    }
+    .app-shell.mode-pano .pano-guide {
+      display: flex;
+    }
+    .pano-guide-line {
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #ffd43b, transparent);
+    }
+
+    /* Interactive Tap-to-Focus & Exposure Ring */
+    .focus-reticle {
+      position: absolute;
+      width: 74px;
+      height: 74px;
+      border: 1.8px solid var(--accent-gold);
+      border-radius: 14px;
+      transform: translate(-50%, -50%) scale(1.2);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 9;
+      box-shadow: 0 0 14px rgba(255, 212, 59, 0.35), inset 0 0 8px rgba(255, 212, 59, 0.2);
+      transition: opacity 0.22s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .focus-reticle.active {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    .focus-sun-track {
+      position: absolute;
+      right: -24px;
+      top: 4px;
+      bottom: 4px;
+      width: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .focus-sun-line {
+      width: 1.5px;
+      height: 100%;
+      background: rgba(255, 212, 59, 0.65);
+    }
+    .focus-sun-icon {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--accent-gold);
+      background: rgba(0, 0, 0, 0.45);
+      border-radius: 50%;
+      padding: 2px;
+    }
+
+    /* Live Mini Histogram HUD */
+    .histogram-hud {
+      position: absolute;
+      top: 15.5%;
+      right: 22px;
+      width: 84px;
+      height: 44px;
+      border-radius: 10px;
+      background: rgba(8, 12, 22, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(8px);
+      padding: 3px;
+      z-index: 8;
+      display: none;
+      pointer-events: none;
+    }
+    .histogram-hud.visible {
+      display: block;
+    }
+    #liveHistogramCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Status Badges Overlay */
+    .status-badges {
+      position: absolute;
+      top: 14.5%;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      z-index: 8;
+      pointer-events: none;
+      width: 85%;
+    }
+
+    .hud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--glass-bg);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-highlight);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      color: #ffffff;
+    }
+
+    .hud-pill.ai-badge {
+      border-color: rgba(77, 171, 247, 0.68);
+      color: #d0ebff;
+    }
+
+    .hud-pill.autozoom-badge {
+      border-color: rgba(255, 212, 59, 0.72);
+      color: #fff3bf;
+    }
+
+    .hud-pill.rec-badge {
+      background: rgba(220, 38, 38, 0.9);
+      border-color: rgba(255, 255, 255, 0.45);
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      animation: pulseAnim 1.2s infinite ease-in-out;
+    }
+
+    @keyframes pulseAnim {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
+    }
+
+    /* Self-Timer Big Countdown Overlay */
+    .timer-countdown-overlay {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 96px;
+      font-weight: 800;
+      color: #ffffff;
+      text-shadow: 0 6px 28px rgba(0, 0, 0, 0.65);
+      z-index: 35;
+      pointer-events: none;
+    }
+    .timer-countdown-overlay.active {
+      display: flex;
+    }
+
+    /* Live Watermark Preview Overlay */
+    .live-watermark-overlay {
+      position: absolute;
+      bottom: 33.5%;
+      left: 22px;
+      right: 22px;
+      display: none;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 9px 13px;
+      border-radius: 12px;
+      background: linear-gradient(90deg, rgba(0, 0, 0, 0.56), rgba(0, 0, 0, 0.24));
+      border-left: 2.5px solid #ffffff;
+      z-index: 7;
+      pointer-events: none;
+      backdrop-filter: blur(8px);
+    }
+    .live-watermark-overlay.visible {
+      display: flex;
+    }
+    .wm-device {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: #ffffff;
+    }
+    .wm-sub {
+      font-size: 9.5px;
+      color: rgba(255, 255, 255, 0.85);
+      margin-top: 2px;
+    }
+    .wm-right {
+      text-align: right;
+      font-size: 9.5px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.9);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ==========================================================================
+       5. LIQUID GLASS UTILITY & TOP BAR
+       ========================================================================== */
+    .liquid-glass {
+      background: var(--glass-bg);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-highlight), var(--glass-shadow);
+      transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .top-bar-wrapper {
+      position: relative;
+      z-index: 20;
+      padding: 16px 14px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .top-pill-bar {
+      width: 100%;
+      height: 50px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+    }
+
+    .top-group-left, .top-group-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .icon-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-primary);
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      position: relative;
+      transition: transform 0.15s ease, background 0.2s ease, color 0.2s ease;
+    }
+    .icon-btn:active {
+      transform: scale(0.9);
+    }
+    .icon-btn.active-gold {
+      color: var(--accent-gold);
+      background: rgba(255, 212, 59, 0.2);
+    }
+    .icon-btn.active-blue {
+      color: var(--accent-blue);
+      background: rgba(77, 171, 247, 0.2);
+    }
+
+    .flash-badge-tag {
+      position: absolute;
+      bottom: 2px;
+      right: 1px;
+      font-size: 7.5px;
+      font-weight: 800;
+      background: var(--accent-gold);
+      color: #000;
+      padding: 0 3px;
+      border-radius: 4px;
+      display: none;
+    }
+    .flash-badge-tag.visible {
+      display: block;
+    }
+
+    .chevron-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      cursor: pointer;
+      transition: transform 0.25s ease, background 0.2s ease;
+    }
+    .chevron-btn.open {
+      transform: rotate(180deg);
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    .res-fps-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      background: transparent;
+      border: none;
+      color: #ffffff;
+    }
+    .res-fps-pill:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .res-divider {
+      width: 1px;
+      height: 14px;
+      background: rgba(255, 255, 255, 0.32);
+    }
+
+    /* Quick Tray Dropdown (8 Pro Toggles) */
+    .quick-tray {
+      width: 100%;
+      border-radius: 24px;
+      padding: 12px 12px;
+      display: none;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      animation: slideDown 0.2s ease-out;
+    }
+    .quick-tray.open {
+      display: grid;
+    }
+
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .quick-chip {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 9px 4px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.2s ease;
+    }
+    .quick-chip.active {
+      background: var(--active-pill-bg);
+      color: var(--active-pill-text);
+      border-color: #ffffff;
+      box-shadow: var(--accent-glow);
+    }
+
+    /* ==========================================================================
+       6. BOTTOM CONTROL DOCK: PRO MANUAL BAR, ZOOM PILL, MODES & SHUTTER
+       ========================================================================== */
+    .bottom-dock {
+      position: relative;
+      z-index: 20;
+      padding: 8px 14px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      background: linear-gradient(to top, rgba(5, 8, 16, 0.78) 0%, rgba(5, 8, 16, 0.24) 75%, transparent 100%);
+    }
+
+    /* Pro Manual HUD Bar (Shown in Pro Mode) */
+    .pro-manual-bar {
+      width: 100%;
+      border-radius: 20px;
+      padding: 8px 12px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .app-shell.mode-pro .pro-manual-bar {
+      display: flex;
+    }
+    .pro-dials-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .pro-dial-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      padding: 5px 4px;
+      color: #fff;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .pro-dial-btn.active {
+      border-color: var(--accent-gold);
+      background: rgba(255, 212, 59, 0.18);
+    }
+    .pro-dial-title {
+      font-size: 9px;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+    .pro-dial-val {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent-gold);
+      margin-top: 1px;
+      font-family: var(--font-mono);
+    }
+    .pro-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 2px 4px;
+    }
+    .pro-slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent-gold);
+      height: 4px;
+    }
+
+    /* Zoom Controls (1x, 2, 5 + Drag Scrub + Smooth Slider) */
+    .zoom-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .zoom-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 999px;
+      position: relative;
+      touch-action: none;
+      cursor: ew-resize;
+    }
+
+    .zoom-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(255, 255, 255, 0.92);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, color 0.2s ease;
+    }
+
+    .zoom-btn.active {
+      background: var(--active-pill-bg);
+      color: var(--active-pill-text);
+      box-shadow: 0 0 16px rgba(255, 255, 255, 0.78);
+      transform: scale(1.06);
+    }
+
+    .fine-zoom-bar {
+      width: 255px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      display: none;
+      align-items: center;
+      gap: 10px;
+    }
+    .fine-zoom-bar.visible {
+      display: flex;
+    }
+    .fine-zoom-bar input[type="range"] {
+      flex: 1;
+      accent-color: #ffffff;
+      height: 4px;
+      cursor: pointer;
+    }
+    .fine-zoom-readout {
+      font-size: 11px;
+      font-weight: 700;
+      min-width: 38px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Camera Mode Selector Pill */
+    .mode-pill-bar {
+      width: 100%;
+      height: 44px;
+      border-radius: 999px;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .mode-pill-bar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .mode-btn {
+      flex: 1;
+      height: 34px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.86);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      padding: 0 9px;
+      transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .mode-btn.active {
+      background: var(--active-pill-bg);
+      color: var(--active-pill-text);
+      font-weight: 700;
+      box-shadow: 0 0 20px rgba(255, 255, 255, 0.74);
+    }
+
+    /* Shutter Action Row */
+    .shutter-row {
+      width: 100%;
+      padding: 4px 14px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .gallery-thumb-btn {
+      width: 58px;
+      height: 58px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 255, 255, 0.38);
+      background: rgba(255, 255, 255, 0.1);
+      cursor: pointer;
+      position: relative;
+      padding: 0;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      transition: transform 0.18s ease;
+    }
+    .gallery-thumb-btn:active {
+      transform: scale(0.92);
+    }
+    .gallery-thumb-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .gallery-count-badge {
+      position: absolute;
+      bottom: 3px;
+      right: 4px;
+      background: rgba(0, 0, 0, 0.68);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 6px;
+    }
+
+    .shutter-outer {
+      width: 82px;
+      height: 82px;
+      border-radius: 50%;
+      padding: 5px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 2.5px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 0 24px rgba(255, 255, 255, 0.38), inset 0 0 8px rgba(255, 255, 255, 0.32);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+    .shutter-outer:active {
+      transform: scale(0.93);
+    }
+    .shutter-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: #f8f9fa;
+      transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .app-shell.mode-video .shutter-inner,
+    .app-shell.mode-sinematik .shutter-inner {
+      background: #ff3b30;
+    }
+    .app-shell.is-recording .shutter-inner {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: #ff3b30;
+    }
+
+    .flip-cam-btn {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      cursor: pointer;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .flip-cam-btn:active {
+      transform: rotate(180deg) scale(0.92);
+    }
+
+    /* Screen Flash Effect on Capture */
+    .capture-flash {
+      position: absolute;
+      inset: 0;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 45;
+      transition: opacity 0.24s ease-out;
+    }
+    .capture-flash.flash-active {
+      opacity: 0.96;
+      transition: none;
+    }
+
+    /* Toast Message Box */
+    .toast-box {
+      position: absolute;
+      top: 78px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: rgba(15, 20, 32, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      color: #ffffff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 95;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      white-space: nowrap;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    }
+    .toast-box.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ==========================================================================
+       7. SETTINGS & PRO CONTROLS DRAWER
+       ========================================================================== */
+    .drawer-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 50;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .drawer-backdrop.open {
+      display: flex;
+    }
+
+    .settings-sheet {
+      width: 100%;
+      height: 85%;
+      background: var(--glass-bg-elevated);
+      backdrop-filter: blur(28px) saturate(180%);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
+      border-top: 1px solid rgba(255, 255, 255, 0.28);
+      border-top-left-radius: 30px;
+      border-top-right-radius: 30px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: sheetUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes sheetUp {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+
+    .sheet-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .sheet-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .sheet-subtitle {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .close-sheet-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .settings-tabs {
+      display: flex;
+      gap: 6px;
+      padding: 10px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .settings-tabs::-webkit-scrollbar {
+      display: none;
+    }
+    .stab-btn {
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(255, 255, 255, 0.82);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .stab-btn.active {
+      background: #ffffff;
+      color: #111522;
+      border-color: #ffffff;
+    }
+
+    .sheet-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .tab-pane.active {
+      display: flex;
+    }
+
+    .setting-card {
+      background: var(--glass-bg-card);
+      border: 1px solid var(--glass-border-subtle);
+      border-radius: 20px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .setting-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .setting-label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .setting-desc {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.68);
+      line-height: 1.35;
+    }
+
+    /* iOS Toggle Switch */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 48px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .slider-round {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background-color: rgba(255, 255, 255, 0.2);
+      border-radius: 999px;
+      transition: 0.25s;
+    }
+    .slider-round:before {
+      position: absolute;
+      content: "";
+      height: 22px;
+      width: 22px;
+      left: 3px;
+      bottom: 3px;
+      background-color: #ffffff;
+      border-radius: 50%;
+      transition: 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+    }
+    input:checked + .slider-round {
+      background-color: var(--accent-green);
+    }
+    input:checked + .slider-round:before {
+      transform: translateX(20px);
+    }
+
+    .text-input-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .input-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: rgba(255, 255, 255, 0.82);
+      font-weight: 600;
+    }
+    .glass-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(0, 0, 0, 0.32);
+      color: #ffffff;
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+    }
+    .glass-input:focus {
+      border-color: var(--accent-blue);
+    }
+
+    .mini-action-btn {
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mini-action-btn:active {
+      transform: scale(0.96);
+    }
+
+    .segment-group {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      background: rgba(0, 0, 0, 0.28);
+      padding: 4px;
+      border-radius: 12px;
+    }
+    .segment-group.cols-5 {
+      grid-template-columns: repeat(5, 1fr);
+    }
+    .segment-group.cols-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .seg-btn {
+      padding: 7px 4px;
+      border-radius: 9px;
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .seg-btn.active {
+      background: #ffffff;
+      color: #111522;
+    }
+
+    .range-block {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .range-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .range-block input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-blue);
+      cursor: pointer;
+    }
+
+    /* Interactive Tone Curve Editor */
+    .curve-editor-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    #toneCurveCanvas {
+      width: 100%;
+      max-width: 280px;
+      height: 220px;
+      border-radius: 16px;
+      background: rgba(8, 11, 20, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* LUT Grid */
+    .lut-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .lut-card {
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.05);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .lut-card.active {
+      border-color: #ffffff;
+      background: rgba(255, 255, 255, 0.2);
+    }
+    .lut-swatch {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1.5px solid rgba(255, 255, 255, 0.5);
+    }
+    .lut-name {
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .cube-upload-label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px;
+      border-radius: 14px;
+      border: 1.5px dashed rgba(255, 255, 255, 0.35);
+      background: rgba(77, 171, 247, 0.14);
+      color: #d0ebff;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* ==========================================================================
+       8. GALLERY, EXIF METADATA & BEFORE/AFTER MODAL
+       ========================================================================== */
+    .gallery-modal {
+      position: absolute;
+      inset: 0;
+      background: #060811;
+      z-index: 60;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .gallery-modal.open {
+      display: flex;
+    }
+    .gallery-top {
+      padding: 16px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .gallery-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      padding: 16px;
+    }
+    .gallery-stage img, .gallery-stage video {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 18px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
+    }
+    .live-badge-pill {
+      position: absolute;
+      top: 26px;
+      left: 26px;
+      background: rgba(0, 0, 0, 0.68);
+      border: 1px solid rgba(255, 212, 59, 0.75);
+      color: var(--accent-gold);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      display: none;
+      align-items: center;
+      gap: 6px;
+    }
+    .live-badge-pill.visible {
+      display: inline-flex;
+    }
+    .exif-card {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 8px 12px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+    }
+    .gallery-bottom {
+      padding: 12px 18px 24px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .gallery-meta {
+      font-size: 11.5px;
+      color: rgba(255, 255, 255, 0.78);
+      display: flex;
+      justify-content: space-between;
+    }
+    .gallery-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .gal-btn {
+      flex: 1;
+      padding: 11px 8px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .gal-btn.primary {
+      background: #ffffff;
+      color: #111522;
+      border-color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell mode-foto" id="appShell">
+    <!-- Hardware-Accelerated Viewfinder Stage -->
+    <div class="viewfinder-stage" id="viewfinderStage">
+      <div class="camera-media-transform" id="cameraMediaTransform">
+        <video id="cameraVideo" autoplay playsinline muted></video>
+
+        <!-- Clean Vector Twilight Fallback (Used only if webcam is blocked/absent) -->
+        <div id="fallbackScene">
+          <svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <radialGradient id="sunsetSun" cx="56%" cy="74%" r="55%">
+                <stop offset="0%" stop-color="#fff3b0" stop-opacity="0.92" />
+                <stop offset="35%" stop-color="#ff9130" stop-opacity="0.52" />
+                <stop offset="100%" stop-color="#ff6b35" stop-opacity="0" />
+              </radialGradient>
+            </defs>
+            <rect width="390" height="844" fill="url(#sunsetSun)" />
+            <path d="M0 420 Q195 490 390 540" stroke="rgba(15,18,28,0.72)" stroke-width="1.5" fill="none" />
+            <path d="M0 450 Q195 520 390 568" stroke="rgba(15,18,28,0.72)" stroke-width="1.5" fill="none" />
+            <g fill="#090f12">
+              <circle cx="15" cy="260" r="34" />
+              <circle cx="45" cy="305" r="38" />
+              <circle cx="18" cy="355" r="42" />
+              <circle cx="52" cy="410" r="36" />
+              <circle cx="22" cy="465" r="44" />
+              <circle cx="48" cy="525" r="38" />
+              <circle cx="15" cy="585" r="46" />
+            </g>
+            <rect x="0" y="625" width="390" height="220" fill="#0d0e14" />
+            <polygon points="220,632 332,550 390,575 390,645" fill="#2b161a" />
+            <rect x="250" y="616" width="140" height="130" fill="#181a22" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Portrait Subtle Vignette -->
+      <div class="portrait-vignette"></div>
+
+      <!-- Aspect Ratio Masks -->
+      <div class="aspect-mask top" id="maskTop"></div>
+      <div class="aspect-mask bottom" id="maskBottom"></div>
+
+      <!-- Cinema Bars -->
+      <div class="cinema-bar top"></div>
+      <div class="cinema-bar bottom"></div>
+
+      <!-- Rule of Thirds Grid -->
+      <div class="composition-grid" id="compositionGrid">
+        <div class="grid-line-v1"></div>
+        <div class="grid-line-v2"></div>
+        <div class="grid-line-h1"></div>
+        <div class="grid-line-h2"></div>
+      </div>
+
+      <!-- Corner Framing Brackets & Center '+' Crosshair -->
+      <div class="reticle-layer">
+        <div class="corner-bracket corner-tl"></div>
+        <div class="corner-bracket corner-tr"></div>
+        <div class="corner-bracket corner-bl"></div>
+        <div class="corner-bracket corner-br"></div>
+
+        <svg class="center-crosshair" viewBox="0 0 32 32" fill="none">
+          <line x1="16" y1="3" x2="16" y2="29" stroke="white" stroke-width="1.6" stroke-linecap="round" />
+          <line x1="3" y1="16" x2="29" y2="16" stroke="white" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+
+        <!-- Electronic Spirit Level -->
+        <div class="spirit-level" id="spiritLevel">
+          <div class="level-wing"></div>
+          <div class="level-bar leveled" id="levelBar"></div>
+          <div class="level-wing"></div>
+        </div>
+
+        <!-- Pano Alignment Guide -->
+        <div class="pano-guide">
+          <div class="pano-guide-line"></div>
+        </div>
+      </div>
+
+      <!-- Interactive Tap-to-Focus Ring -->
+      <div class="focus-reticle" id="focusReticle">
+        <div class="focus-sun-track">
+          <div class="focus-sun-line"></div>
+          <div class="focus-sun-icon">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="12" cy="12" r="5" />
+              <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" stroke="currentColor" stroke-width="2" />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mini Histogram HUD -->
+      <div class="histogram-hud" id="histogramHud">
+        <canvas id="liveHistogramCanvas" width="84" height="44"></canvas>
+      </div>
+
+      <!-- Live HUD Status Pills -->
+      <div class="status-badges">
+        <div class="hud-pill rec-badge" id="recHudPill" style="display:none;">
+          <span class="pulse-dot"></span>
+          <span id="recTimerText">REC 00:00</span>
+        </div>
+        <div class="hud-pill ai-badge" id="aiHudPill" style="display:none;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z" />
+          </svg>
+          <span id="aiSceneLabel">AI Photo: Natural HDR</span>
+        </div>
+        <div class="hud-pill autozoom-badge" id="autoZoomHudPill" style="display:none;">
+          <span class="pulse-dot"></span>
+          <span id="autoZoomTimerText">Auto Zoom 5.0d</span>
+        </div>
+      </div>
+
+      <!-- Live Watermark Preview Overlay -->
+      <div class="live-watermark-overlay" id="liveWatermarkOverlay">
+        <div>
+          <div class="wm-device" id="wmDeviceDisplay">EXTER ULTRA 5G</div>
+          <div class="wm-sub" id="wmRegionDisplay">Cigadung, Brebes, Jawa Tengah</div>
+        </div>
+        <div class="wm-right">
+          <div id="wmSpecsDisplay">4K 30FPS | 24mm f/1.6</div>
+          <div id="wmDateDisplay">12 Des 2026</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Self-Timer Countdown Overlay -->
+    <div class="timer-countdown-overlay" id="timerCountdownOverlay">3</div>
+
+    <!-- Top Floating Pill Bar -->
+    <div class="top-bar-wrapper">
+      <div class="top-pill-bar liquid-glass">
+        <div class="top-group-left">
+          <!-- Flash Toggle Button (Off -> On -> Auto -> Torch) -->
+          <button class="icon-btn" id="btnFlash" title="Mode Flash LED (Off / On / Auto / Torch)">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+            </svg>
+            <span class="flash-badge-tag" id="flashBadgeTag">ON</span>
+          </button>
+
+          <!-- Live Photo Toggle Button -->
+          <button class="icon-btn" id="btnLivePhoto" title="Foto Live">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="12" cy="12" r="9" stroke-dasharray="2.5 2.2" />
+              <circle cx="12" cy="12" r="5.5" />
+              <circle cx="12" cy="12" r="2" fill="currentColor" />
+              <line id="liveSlashLine" x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Center Chevron Drawer Toggle -->
+        <button class="chevron-btn" id="btnQuickChevron" title="Menu Cepat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="18 15 12 9 6 15"></polyline>
+          </svg>
+        </button>
+
+        <div class="top-group-right">
+          <!-- Resolution & FPS Pill -->
+          <button class="res-fps-pill" id="btnResFps" title="Ubah Resolusi & FPS">
+            <span id="topResLabel">4K</span>
+            <span class="res-divider"></span>
+            <span id="topFpsLabel">30</span>
+          </button>
+
+          <!-- Settings Gear Icon -->
+          <button class="icon-btn" id="btnOpenSettings" title="Pengaturan Exter Smooth Zoom">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Tray Dropdown (8 Controls) -->
+      <div class="quick-tray liquid-glass" id="quickTray">
+        <button class="quick-chip" id="qcAutoZoom">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            <line x1="11" y1="8" x2="11" y2="14" />
+            <line x1="8" y1="11" x2="14" y2="11" />
+          </svg>
+          <span>Zoom 5dtk</span>
+        </button>
+        <button class="quick-chip" id="qcWatermark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="5" y="2" width="14" height="20" rx="2" />
+            <line x1="12" y1="18" x2="12.01" y2="18" />
+          </svg>
+          <span>Watermark</span>
+        </button>
+        <button class="quick-chip" id="qcAiPhoto">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z" />
+          </svg>
+          <span>AI Photo</span>
+        </button>
+        <button class="quick-chip active" id="qcLiquidGlass">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="5" />
+            <path d="M3 9h18" />
+          </svg>
+          <span>Liquid Glass</span>
+        </button>
+        <button class="quick-chip" id="qcGrid">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <line x1="9" y1="3" x2="9" y2="21" />
+            <line x1="15" y1="3" x2="15" y2="21" />
+            <line x1="3" y1="9" x2="21" y2="9" />
+            <line x1="3" y1="15" x2="21" y2="15" />
+          </svg>
+          <span>Grid 3x3</span>
+        </button>
+        <button class="quick-chip" id="qcTimer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="13" r="8" />
+            <path d="M12 9v4l2 2" />
+            <path d="M9 2h6" />
+          </svg>
+          <span id="qcTimerLabel">Timer: Off</span>
+        </button>
+        <button class="quick-chip" id="qcHistogram">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="20" x2="18" y2="10" />
+            <line x1="12" y1="20" x2="12" y2="4" />
+            <line x1="6" y1="20" x2="6" y2="14" />
+          </svg>
+          <span>Histogram</span>
+        </button>
+        <button class="quick-chip" id="qcLevel">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="2" y1="12" x2="22" y2="12" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+          <span>Waterpas</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom Control Dock -->
+    <div class="bottom-dock">
+      <!-- Pro Manual Dials (Visible in Pro Mode) -->
+      <div class="pro-manual-bar liquid-glass" id="proManualBar">
+        <div class="pro-dials-row">
+          <button class="pro-dial-btn active" data-prodial="iso">
+            <div class="pro-dial-title">ISO</div>
+            <div class="pro-dial-val" id="proValIso">AUTO</div>
+          </button>
+          <button class="pro-dial-btn" data-prodial="shutter">
+            <div class="pro-dial-title">Shutter</div>
+            <div class="pro-dial-val" id="proValShutter">1/125</div>
+          </button>
+          <button class="pro-dial-btn" data-prodial="ev">
+            <div class="pro-dial-title">EV</div>
+            <div class="pro-dial-val" id="proValEv">0.0</div>
+          </button>
+          <button class="pro-dial-btn" data-prodial="wb">
+            <div class="pro-dial-title">WB</div>
+            <div class="pro-dial-val" id="proValWb">5200K</div>
+          </button>
+        </div>
+        <div class="pro-slider-row">
+          <span style="font-size:10px;font-weight:700;min-width:44px;" id="proActiveLabel">ISO</span>
+          <input type="range" id="proManualSlider" min="0" max="100" value="0" />
+          <button class="mini-action-btn" id="btnResetProManual" style="padding:3px 8px;font-size:10px;">Auto</button>
+        </div>
+      </div>
+
+      <!-- Zoom Controls (1x, 2, 5 + Drag Scrub + Smooth Slider) -->
+      <div class="zoom-container">
+        <div class="fine-zoom-bar liquid-glass" id="fineZoomBar">
+          <span style="font-size:10px;font-weight:700;opacity:0.75;">1x</span>
+          <input type="range" id="fineZoomSlider" min="1.0" max="10.0" step="0.02" value="1.0" />
+          <span class="fine-zoom-readout" id="fineZoomValue">1.0x</span>
+        </div>
+
+        <div class="zoom-pill liquid-glass" id="zoomPill" title="Ketuk atau geser kiri/kanan untuk zoom halus">
+          <button class="zoom-btn active" data-zoom="1">1x</button>
+          <button class="zoom-btn" data-zoom="2">2</button>
+          <button class="zoom-btn" data-zoom="5">5</button>
+          <button class="icon-btn" id="btnToggleZoomSlider" style="width:28px;height:28px;" title="Slider Zoom Halus">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <line x1="4" y1="21" x2="4" y2="14"></line>
+              <line x1="4" y1="10" x2="4" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12" y2="3"></line>
+              <line x1="20" y1="21" x2="20" y2="16"></line>
+              <line x1="20" y1="12" x2="20" y2="3"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode Selector Pill -->
+      <div class="mode-pill-bar liquid-glass" id="modePillBar">
+        <button class="mode-btn" data-mode="sinematik">Sinematic</button>
+        <button class="mode-btn" data-mode="video">Video</button>
+        <button class="mode-btn active" data-mode="foto">Foto</button>
+        <button class="mode-btn" data-mode="potret">Potret</button>
+        <button class="mode-btn" data-mode="pano">Pano</button>
+        <button class="mode-btn" data-mode="pro">Pro</button>
+      </div>
+
+      <!-- Bottom Shutter Row -->
+      <div class="shutter-row">
+        <!-- Left Gallery Thumbnail -->
+        <button class="gallery-thumb-btn" id="btnOpenGallery" title="Galeri Hasil Foto">
+          <img id="lastThumbImg" alt="Hasil Terakhir" />
+          <span class="gallery-count-badge" id="galleryCountBadge">0</span>
+        </button>
+
+        <!-- Center Shutter Button -->
+        <button class="shutter-outer" id="btnShutter" title="Ambil Foto / Rekam">
+          <div class="shutter-inner"></div>
+        </button>
+
+        <!-- Right Camera Flip Button -->
+        <button class="flip-cam-btn liquid-glass" id="btnFlipCamera" title="Putar Kamera Depan/Belakang">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Capture Flash Effect -->
+    <div class="capture-flash" id="captureFlash"></div>
+
+    <!-- Toast Notification -->
+    <div class="toast-box" id="toastBox">Exter Smooth Zoom Siap</div>
+
+    <!-- Comprehensive Settings & Pro Controls Drawer -->
+    <div class="drawer-backdrop" id="settingsBackdrop">
+      <div class="settings-sheet">
+        <div class="sheet-header">
+          <div>
+            <div class="sheet-title">Exter Smooth Zoom Pro</div>
+            <div class="sheet-subtitle">Pengaturan Kamera, Flash, AI, Kurva & LUT</div>
+          </div>
+          <button class="close-sheet-btn" id="btnCloseSettings" title="Tutup">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Tabs -->
+        <div class="settings-tabs">
+          <button class="stab-btn active" data-tab="tab-umum">Umum & Zoom</button>
+          <button class="stab-btn" data-tab="tab-watermark">Watermark HP</button>
+          <button class="stab-btn" data-tab="tab-kualitas">Kapasitas & AI</button>
+          <button class="stab-btn" data-tab="tab-kurva">Kurva</button>
+          <button class="stab-btn" data-tab="tab-lut">Tambahkan LUT</button>
+        </div>
+
+        <div class="sheet-body">
+          <!-- TAB 1: UMUM & ZOOM OTOMATIS -->
+          <div class="tab-pane active" id="tab-umum">
+            <!-- Zoom Otomatis 5 Detik -->
+            <div class="setting-card">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">Zoom Otomatis (Setiap 5 Detik)</div>
+                  <div class="setting-desc">Otomatis melakukan smooth zoom tiap 5 detik sesuai pola lensa pilihan Anda.</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="chkAutoZoom" />
+                  <span class="slider-round"></span>
+                </label>
+              </div>
+              <div class="segment-group cols-3" id="segAutoZoomPattern">
+                <button class="seg-btn active" data-azpat="1-2-5">1x-2x-5x</button>
+                <button class="seg-btn" data-azpat="1-3">1x-3x</button>
+                <button class="seg-btn" data-azpat="step">Bertahap</button>
+              </div>
+              <div class="range-block">
+                <div class="range-header">
+                  <span>Kehalusan Lensa (iPhone Smooth Damping)</span>
+                  <span id="zoomSpeedVal">Ultra Halus</span>
+                </div>
+                <input type="range" id="rngZoomSmooth" min="4" max="16" step="1" value="8" />
+              </div>
+            </div>
+
+            <!-- Flash LED Mode -->
+            <div class="setting-card">
+              <div class="setting-info">
+                <div class="setting-label">Mode Lampu Flash LED & Layar</div>
+                <div class="setting-desc">Mengontrol LED Flash belakang HP dan kilatan layar depan saat memotret.</div>
+              </div>
+              <div class="segment-group" id="segFlashMode">
+                <button class="seg-btn active" data-flash="off">Mati</button>
+                <button class="seg-btn" data-flash="on">Kedip (On)</button>
+                <button class="seg-btn" data-flash="auto">Auto</button>
+                <button class="seg-btn" data-flash="torch">Senter</button>
+              </div>
+            </div>
+
+            <!-- Pengaturan Liquid Glass -->
+            <div class="setting-card">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">Tampilan Liquid Glass UI</div>
+                  <div class="setting-desc">Aktifkan efek kaca bening berkilau (liquid glass) atau matikan untuk mode gelap solid.</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="chkLiquidGlass" checked />
+                  <span class="slider-round"></span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Foto Live Aktif / Tidak -->
+            <div class="setting-card">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">Foto Live (Live Photo)</div>
+                  <div class="setting-desc">Merekam klip gerakan hidup singkat saat tombol jepret ditekan.</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="chkLivePhoto" />
+                  <span class="slider-round"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: WATERMARK HP & WILAYAH -->
+          <div class="tab-pane" id="tab-watermark">
+            <div class="setting-card">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">Aktifkan Watermark HP & Wilayah</div>
+                  <div class="setting-desc">Tampilkan tulisan tipe HP, lokasi wilayah, dan info lensa pada hasil foto.</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="chkWatermark" />
+                  <span class="slider-round"></span>
+                </label>
+              </div>
+
+              <div class="segment-group cols-3" id="segWatermarkStyle">
+                <button class="seg-btn active" data-wmstyle="glass">Glass Overlay</button>
+                <button class="seg-btn" data-wmstyle="classic">Bingkai Putih</button>
+                <button class="seg-btn" data-wmstyle="minimal">Minimalis</button>
+              </div>
+
+              <div class="text-input-group">
+                <div class="input-label-row">
+                  <span>Nama Perangkat / Tipe HP</span>
+                  <button class="mini-action-btn" id="btnDetectDevice">Deteksi HP</button>
+                </div>
+                <input type="text" class="glass-input" id="inpDeviceName" value="Exter Ultra 5G" placeholder="Contoh: iPhone 16 Pro Max / Exter Pro" />
+              </div>
+
+              <div class="text-input-group">
+                <div class="input-label-row">
+                  <span>Wilayah / Lokasi</span>
+                  <button class="mini-action-btn" id="btnDetectLocation">Deteksi GPS</button>
+                </div>
+                <input type="text" class="glass-input" id="inpRegionName" value="Cigadung, Brebes, Jawa Tengah" placeholder="Masukkan nama kota / wilayah" />
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: KAPASITAS KAMERA, KEJERNIHAN & AI PHOTO -->
+          <div class="tab-pane" id="tab-kualitas">
+            <div class="setting-card">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">AI Photo (Pengoptimalan Cerdas)</div>
+                  <div class="setting-desc">Menganalisis pencahayaan pemandangan secara otomatis untuk menyeimbangkan kontras dan warna secara natural.</div>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="chkAiPhoto" />
+                  <span class="slider-round"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-info">
+                <div class="setting-label">Atur Kapasitas & Resolusi Kamera</div>
+                <div class="setting-desc">Pilih resolusi sensor dan kapasitas kualitas penyimpanan file foto.</div>
+              </div>
+
+              <div class="segment-group" id="segResolution">
+                <button class="seg-btn" data-res="720p">720p</button>
+                <button class="seg-btn" data-res="1080p">1080p</button>
+                <button class="seg-btn active" data-res="4K">4K</button>
+                <button class="seg-btn" data-res="8K">8K</button>
+              </div>
+
+              <div class="segment-group" id="segAspect">
+                <button class="seg-btn active" data-aspect="full">Full</button>
+                <button class="seg-btn" data-aspect="4:3">4:3</button>
+                <button class="seg-btn" data-aspect="16:9">16:9</button>
+                <button class="seg-btn" data-aspect="1:1">1:1</button>
+              </div>
+
+              <div class="range-block">
+                <div class="range-header">
+                  <span>Kapasitas Kualitas File</span>
+                  <span id="capacityValText">92% (~6.3 MB)</span>
+                </div>
+                <input type="range" id="rngCapacity" min="15" max="100" step="1" value="92" />
+              </div>
+            </div>
+
+            <div class="setting-card">
+              <div class="setting-info">
+                <div class="setting-label">Atur Kejernihan Kamera</div>
+                <div class="setting-desc">0% adalah tampilan kamera normal murni. Naikkan perlahan untuk menambah kejernihan detail optik.</div>
+              </div>
+
+              <div class="range-block">
+                <div class="range-header">
+                  <span>Kejernihan Optik (Clarity)</span>
+                  <span id="clarityValText">0% (Normal)</span>
+                </div>
+                <input type="range" id="rngClarity" min="0" max="100" step="1" value="0" />
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: KURVA WARNA (RGB TONE CURVE) -->
+          <div class="tab-pane" id="tab-kurva">
+            <div class="setting-card">
+              <div class="setting-row">
+                <div class="setting-info">
+                  <div class="setting-label">Editor Kurva Nada (Tone Curve)</div>
+                  <div class="setting-desc">Geser titik kurva untuk mengatur pencahayaan bayangan, midtone, dan highlight.</div>
+                </div>
+                <button class="mini-action-btn" id="btnResetCurve">Reset</button>
+              </div>
+
+              <div class="segment-group" id="segCurveChannel">
+                <button class="seg-btn active" data-ch="rgb">RGB</button>
+                <button class="seg-btn" data-ch="r" style="color:#ff8787;">Merah</button>
+                <button class="seg-btn" data-ch="g" style="color:#8ce99a;">Hijau</button>
+                <button class="seg-btn" data-ch="b" style="color:#74c0fc;">Biru</button>
+              </div>
+
+              <div class="curve-editor-box">
+                <canvas id="toneCurveCanvas" width="280" height="220"></canvas>
+              </div>
+
+              <div class="segment-group" id="segCurvePresets">
+                <button class="seg-btn active" data-cpreset="linear">Normal</button>
+                <button class="seg-btn" data-cpreset="scurve">S-Curve</button>
+                <button class="seg-btn" data-cpreset="matte">Matte</button>
+                <button class="seg-btn" data-cpreset="punchy">Kontras</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 5: TAMBAHKAN LUT -->
+          <div class="tab-pane" id="tab-lut">
+            <div class="setting-card">
+              <div class="setting-info">
+                <div class="setting-label">Color Grading LUTs</div>
+                <div class="setting-desc">Pilih profil warna natural/sinematik bawaan atau impor file LUT (.cube) Anda sendiri.</div>
+              </div>
+
+              <div class="lut-grid" id="lutGrid"></div>
+
+              <div class="range-block">
+                <div class="range-header">
+                  <span>Intensitas LUT</span>
+                  <span id="lutIntensityVal">50%</span>
+                </div>
+                <input type="range" id="rngLutIntensity" min="0" max="100" step="1" value="50" />
+              </div>
+
+              <label class="cube-upload-label" for="inputCubeFile">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span>Tambahkan File LUT (.cube)</span>
+              </label>
+              <input type="file" id="inputCubeFile" accept=".cube,.txt" style="display:none;" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Gallery & Live Photo Viewer Modal -->
+    <div class="gallery-modal" id="galleryModal">
+      <div class="gallery-top">
+        <div>
+          <div style="font-size:15px;font-weight:700;">Galeri Exter Smooth Zoom</div>
+          <div style="font-size:11px;color:rgba(255,255,255,0.68);" id="galleryItemCounter">1 / 1</div>
+        </div>
+        <button class="close-sheet-btn" id="btnCloseGallery" title="Tutup Galeri">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="gallery-stage">
+        <div class="live-badge-pill" id="galleryLiveBadge">
+          <span class="pulse-dot"></span>
+          <span>LIVE PHOTO</span>
+        </div>
+        <img id="galleryPreviewImg" alt="Preview Hasil" />
+        <video id="galleryPreviewVideo" controls playsinline loop style="display:none;"></video>
+      </div>
+
+      <div class="gallery-bottom">
+        <div class="exif-card" id="galExifCard">
+          <div><div style="color:var(--text-muted);font-size:9px;">LENSA</div><div id="exifLens">24mm</div></div>
+          <div><div style="color:var(--text-muted);font-size:9px;">ZOOM</div><div id="exifZoom">1.0x</div></div>
+          <div><div style="color:var(--text-muted);font-size:9px;">ISO/EXP</div><div id="exifIso">AUTO</div></div>
+          <div><div style="color:var(--text-muted);font-size:9px;">UKURAN</div><div id="exifSize">6.3 MB</div></div>
+        </div>
+        <div class="gallery-meta">
+          <span id="galMetaDevice">Exter Ultra 5G</span>
+          <span id="galMetaRegion">Cigadung, Brebes</span>
+        </div>
+        <div class="gallery-actions">
+          <button class="gal-btn" id="btnPrevPhoto">Sebelumnya</button>
+          <button class="gal-btn" id="btnPlayLiveMotion" style="display:none;">Putar Live</button>
+          <button class="gal-btn primary" id="btnDownloadMedia">Simpan / Unduh</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * EXTER SMOOTH ZOOM PRO - COMPLETE CAMERA ENGINE
+     * Hardware GPU Viewfinder + Real LED Torch Flash + iPhone Logarithmic Zoom
+     * ============================================================================
+     */
+    (function () {
+      "use strict";
+
+      // ==========================================
+      // 1. APPLICATION STATE
+      // ==========================================
+      const state = {
+        mode: "foto", // sinematik, video, foto, potret, pano, pro
+        flash: "off", // off, on, auto, torch
+        livePhoto: false,
+        resolution: "4K", // 720p, 1080p, 4K, 8K
+        fps: 30, // 30, 60
+        aspect: "full", // full, 4:3, 16:9, 1:1
+        capacity: 92, // 15 - 100
+        clarity: 0, // 0 - 100 (0% = 100% pure normal camera)
+        aiPhoto: false,
+        liquidGlass: true,
+        watermark: false,
+        watermarkStyle: "glass", // glass, classic, minimal
+        deviceName: "Exter Ultra 5G",
+        regionName: "Cigadung, Brebes, Jawa Tengah",
+        autoZoom: false,
+        autoZoomPattern: "1-2-5", // 1-2-5, 1-3, step
+        autoZoomCountdown: 5.0,
+        autoZoomStepIdx: 0,
+        targetZoom: 1.0,
+        currentZoom: 1.0,
+        zoomLambda: 8,
+        facingMode: "environment",
+        hasRealCamera: false,
+        videoTrack: null,
+        hardwareZoomCaps: null,
+        hasTorchSupport: false,
+        isRecording: false,
+        recSeconds: 0,
+        showGrid: false,
+        showHistogram: false,
+        showLevel: false,
+        timerSeconds: 0, // 0, 3, 10
+        exposureBias: 0, // -1.0 to +1.0
+        proDial: "iso", // iso, shutter, ev, wb
+        proValues: { iso: 0, shutter: 0, ev: 50, wb: 50 },
+        activeLutId: "normal",
+        lutIntensity: 0.50,
+        curveChannel: "rgb",
+        curves: {
+          rgb: [
+            { x: 0, y: 0 },
+            { x: 0.25, y: 0.25 },
+            { x: 0.5, y: 0.5 },
+            { x: 0.75, y: 0.75 },
+            { x: 1, y: 1 }
+          ],
+          r: [
+            { x: 0, y: 0 },
+            { x: 0.5, y: 0.5 },
+            { x: 1, y: 1 }
+          ],
+          g: [
+            { x: 0, y: 0 },
+            { x: 0.5, y: 0.5 },
+            { x: 1, y: 1 }
+          ],
+          b: [
+            { x: 0, y: 0 },
+            { x: 0.5, y: 0.5 },
+            { x: 1, y: 1 }
+          ]
+        },
+        capturedMedia: [],
+        galleryIndex: 0
+      };
+
+      // ==========================================
+      // 2. CURATED NATURAL & CINEMA LUT PRESETS
+      // ==========================================
+      const builtInLuts = [
+        {
+          id: "normal",
+          name: "Normal (Asli)",
+          swatch: "linear-gradient(135deg, #868e96, #dee2e6)",
+          filter: { contrast: 1.0, saturate: 1.0, brightness: 1.0, sepia: 0, hue: 0 }
+        },
+        {
+          id: "teal_orange",
+          name: "Teal & Orange Soft",
+          swatch: "linear-gradient(135deg, #20c997, #ff922b)",
+          filter: { contrast: 1.06, saturate: 1.11, brightness: 1.01, sepia: 0.05, hue: -4 }
+        },
+        {
+          id: "golden_sunset",
+          name: "Warm Daylight",
+          swatch: "linear-gradient(135deg, #4dabf7, #ffa94d)",
+          filter: { contrast: 1.05, saturate: 1.12, brightness: 1.02, sepia: 0.08, hue: -2 }
+        },
+        {
+          id: "fuji_velvia",
+          name: "Fuji Natural",
+          swatch: "linear-gradient(135deg, #40c057, #f06595)",
+          filter: { contrast: 1.07, saturate: 1.14, brightness: 1.0, sepia: 0.02, hue: 3 }
+        },
+        {
+          id: "kodak_portra",
+          name: "Kodak Portra 400",
+          swatch: "linear-gradient(135deg, #ffd43b, #ffc9c9)",
+          filter: { contrast: 1.03, saturate: 1.06, brightness: 1.03, sepia: 0.07, hue: 1 }
+        },
+        {
+          id: "cinestill_800t",
+          name: "CineStill 800T",
+          swatch: "linear-gradient(135deg, #1864ab, #ff6b6b)",
+          filter: { contrast: 1.08, saturate: 1.12, brightness: 0.99, sepia: 0, hue: -7 }
+        },
+        {
+          id: "arri_logc",
+          name: "Arri Rec709",
+          swatch: "linear-gradient(135deg, #495057, #74c0fc)",
+          filter: { contrast: 1.04, saturate: 1.05, brightness: 1.02, sepia: 0.02, hue: 2 }
+        },
+        {
+          id: "bw_noir",
+          name: "Leica Monochrome",
+          swatch: "linear-gradient(135deg, #212529, #adb5bd)",
+          filter: { contrast: 1.18, saturate: 0.0, brightness: 1.01, sepia: 0, hue: 0 }
+        }
+      ];
+
+      // ==========================================
+      // 3. DOM REFERENCES
+      // ==========================================
+      const appShell = document.getElementById("appShell");
+      const videoEl = document.getElementById("cameraVideo");
+      const mediaTransformEl = document.getElementById("cameraMediaTransform");
+      const fallbackSceneEl = document.getElementById("fallbackScene");
+
+      // ==========================================
+      // 4. WEB AUDIO SHUTTER SOUND SYNTHESIZER
+      // ==========================================
+      function playShutterSound(type = "photo") {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const actx = new AudioCtx();
+          const now = actx.currentTime;
+          const osc = actx.createOscillator();
+          const gain = actx.createGain();
+          osc.type = type === "video" ? "sine" : "triangle";
+          osc.frequency.setValueAtTime(type === "video" ? 880 : 1250, now);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.065);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+          osc.connect(gain);
+          gain.connect(actx.destination);
+          osc.start(now);
+          osc.stop(now + 0.08);
+        } catch (e) {}
+      }
+
+      // ==========================================
+      // 5. TOAST NOTIFICATION
+      // ==========================================
+      let toastTimeout = null;
+      function showToast(msg) {
+        const toast = document.getElementById("toastBox");
+        toast.textContent = msg;
+        toast.classList.add("show");
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          toast.classList.remove("show");
+        }, 2200);
+      }
+
+      // ==========================================
+      // 6. REAL HARDWARE LED TORCH & FLASH PULSE CONTROLLER
+      // ==========================================
+      async function setHardwareTorch(on) {
+        if (!state.videoTrack || !state.hasTorchSupport) return false;
+        try {
+          await state.videoTrack.applyConstraints({
+            advanced: [{ torch: Boolean(on) }]
+          });
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function triggerVisualScreenFlash(strong = false) {
+        const flashEl = document.getElementById("captureFlash");
+        flashEl.style.opacity = strong ? "0.98" : "0.85";
+        flashEl.classList.add("flash-active");
+        setTimeout(() => {
+          flashEl.classList.remove("flash-active");
+          flashEl.style.opacity = "";
+        }, strong ? 280 : 160);
+      }
+
+      async function executeCaptureWithFlash(captureCallback) {
+        const shouldFlash = state.flash === "on" || state.flash === "auto";
+        if (shouldFlash && state.flash !== "torch") {
+          // Turn on real rear LED flash if available
+          const torchWorked = await setHardwareTorch(true);
+          // Also pulse screen flash (essential for front camera or browsers without torch API)
+          triggerVisualScreenFlash(!torchWorked || state.facingMode === "user");
+
+          // Wait briefly for camera auto-exposure & LED illumination to peak
+          await new Promise((r) => setTimeout(r, torchWorked ? 240 : 90));
+          captureCallback();
+          if (torchWorked) {
+            setTimeout(() => setHardwareTorch(false), 120);
+          }
+        } else {
+          triggerVisualScreenFlash(false);
+          captureCallback();
+        }
+      }
+
+      function updateFlashUI() {
+        const btn = document.getElementById("btnFlash");
+        const tag = document.getElementById("flashBadgeTag");
+        btn.classList.toggle("active-gold", state.flash !== "off");
+
+        if (state.flash === "off") {
+          tag.classList.remove("visible");
+          setHardwareTorch(false);
+        } else {
+          tag.classList.add("visible");
+          tag.textContent = state.flash === "on" ? "ON" : state.flash === "auto" ? "AUTO" : "LED";
+          if (state.flash === "torch") {
+            setHardwareTorch(true);
+          } else {
+            setHardwareTorch(false);
+          }
+        }
+
+        document.querySelectorAll("#segFlashMode .seg-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.flash === state.flash);
+        });
+      }
+
+      // ==========================================
+      // 7. WEBRTC CAMERA INITIALIZATION (DIRECT GPU FEED)
+      // ==========================================
+      let currentStream = null;
+      async function initCamera() {
+        if (currentStream) {
+          currentStream.getTracks().forEach((t) => t.stop());
+        }
+        state.videoTrack = null;
+        state.hardwareZoomCaps = null;
+        state.hasTorchSupport = false;
+
+        try {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error("MediaDevices unavailable");
+          }
+          const resMap = {
+            "720p": { width: 1280, height: 720 },
+            "1080p": { width: 1920, height: 1080 },
+            "4K": { width: 3840, height: 2160 },
+            "8K": { width: 3840, height: 2160 }
+          };
+          const targetRes = resMap[state.resolution] || resMap["4K"];
+
+          const constraints = {
+            audio: false,
+            video: {
+              facingMode: state.facingMode,
+              width: { ideal: targetRes.width },
+              height: { ideal: targetRes.height },
+              frameRate: { ideal: state.fps }
+            }
+          };
+
+          currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+          videoEl.srcObject = currentStream;
+          videoEl.classList.toggle("mirrored", state.facingMode === "user");
+          await videoEl.play();
+
+          const track = currentStream.getVideoTracks()[0];
+          if (track) {
+            state.videoTrack = track;
+            if (typeof track.getCapabilities === "function") {
+              const caps = track.getCapabilities();
+              if (caps && caps.zoom) {
+                state.hardwareZoomCaps = caps.zoom;
+              }
+              if (caps && caps.torch) {
+                state.hasTorchSupport = true;
+              }
+            }
+          }
+
+          state.hasRealCamera = true;
+          videoEl.style.display = "block";
+          fallbackSceneEl.classList.remove("active");
+          if (state.flash === "torch") setHardwareTorch(true);
+          showToast(state.facingMode === "environment" ? "Kamera Belakang Aktif" : "Kamera Depan Aktif");
+        } catch (err) {
+          state.hasRealCamera = false;
+          videoEl.style.display = "none";
+          fallbackSceneEl.classList.add("active");
+          showToast("Mode Simulasi Kamera Siap");
+        }
+      }
+
+      // ==========================================
+      // 8. COLOR PROFILE, TONE CURVE & PRO MANUAL DSP
+      // ==========================================
+      function evaluateSpline(points, x) {
+        if (x <= points[0].x) return points[0].y;
+        if (x >= points[points.length - 1].x) return points[points.length - 1].y;
+        for (let i = 0; i < points.length - 1; i++) {
+          const p0 = points[i];
+          const p1 = points[i + 1];
+          if (x >= p0.x && x <= p1.x) {
+            const t = (x - p0.x) / (p1.x - p0.x || 0.0001);
+            const smoothT = t * t * (3 - 2 * t);
+            return p0.y + (p1.y - p0.y) * smoothT;
+          }
+        }
+        return x;
+      }
+
+      function computeCurveCssAdjustments() {
+        const rgbPts = state.curves.rgb;
+        const rPts = state.curves.r;
+        const bPts = state.curves.b;
+
+        const shadowY = evaluateSpline(rgbPts, 0.25);
+        const midY = evaluateSpline(rgbPts, 0.5);
+        const highY = evaluateSpline(rgbPts, 0.75);
+
+        const brightnessDelta = (midY - 0.5) * 0.75;
+        const contrastDelta = ((highY - shadowY) - 0.5) * 0.9;
+
+        const rMid = evaluateSpline(rPts, 0.5) - 0.5;
+        const bMid = evaluateSpline(bPts, 0.5) - 0.5;
+        const hueShift = (rMid - bMid) * 45;
+        const satShift = (Math.abs(rMid) + Math.abs(bMid)) * 0.35;
+
+        return { brightnessDelta, contrastDelta, hueShift, satShift };
+      }
+
+      function applyCameraColorProfile() {
+        const lutObj = builtInLuts.find((l) => l.id === state.activeLutId) || builtInLuts[0];
+        const intensity = state.lutIntensity;
+        const f = lutObj.filter;
+        const curveAdj = computeCurveCssAdjustments();
+
+        let contrast = 1.0 + (f.contrast - 1.0) * intensity + curveAdj.contrastDelta;
+        let saturate = 1.0 + (f.saturate - 1.0) * intensity + curveAdj.satShift;
+        let brightness = 1.0 + (f.brightness - 1.0) * intensity + curveAdj.brightnessDelta + (state.exposureBias * 0.35);
+        let sepia = f.sepia * intensity;
+        let hue = f.hue * intensity + curveAdj.hueShift;
+
+        // Pro Manual adjustments when in Pro mode
+        if (state.mode === "pro") {
+          const evOffset = (state.proValues.ev - 50) / 100;
+          const wbOffset = (state.proValues.wb - 50) / 50;
+          brightness += evOffset * 0.45;
+          hue += wbOffset * 14;
+          if (wbOffset > 0) sepia += wbOffset * 0.12;
+        }
+
+        // Subtle Optical Clarity (0% = untouched normal camera)
+        if (state.clarity > 0) {
+          contrast += (state.clarity / 100) * 0.14;
+          saturate += (state.clarity / 100) * 0.06;
+        }
+
+        // Subtle AI Photo enhancement
+        if (state.aiPhoto) {
+          contrast += 0.04;
+          saturate += 0.07;
+          brightness += 0.015;
+        }
+
+        const filters = [];
+        if (Math.abs(contrast - 1.0) > 0.002) filters.push(`contrast(${contrast.toFixed(3)})`);
+        if (Math.abs(saturate - 1.0) > 0.002) filters.push(`saturate(${saturate.toFixed(3)})`);
+        if (Math.abs(brightness - 1.0) > 0.002) filters.push(`brightness(${brightness.toFixed(3)})`);
+        if (sepia > 0.002) filters.push(`sepia(${sepia.toFixed(3)})`);
+        if (Math.abs(hue) > 0.1) filters.push(`hue-rotate(${hue.toFixed(1)}deg)`);
+
+        mediaTransformEl.style.filter = filters.length > 0 ? filters.join(" ") : "none";
+      }
+
+      // ==========================================
+      // 9. 60/120 FPS IPHONE LOGARITHMIC SMOOTH ZOOM & HUD LOOP
+      // ==========================================
+      let lastFrameTime = performance.now();
+      let lastAppliedHwZoom = 1.0;
+      let lastHistTime = 0;
+
+      function updateLiveHistogram() {
+        const hCanvas = document.getElementById("liveHistogramCanvas");
+        if (!hCanvas) return;
+        const hctx = hCanvas.getContext("2d");
+        const w = hCanvas.width;
+        const h = hCanvas.height;
+        hctx.clearRect(0, 0, w, h);
+
+        // Draw smooth RGB luminance waveform
+        const colors = ["rgba(255,99,132,0.55)", "rgba(75,192,192,0.55)", "rgba(54,162,235,0.55)"];
+        const t = performance.now() * 0.0015;
+        colors.forEach((col, cIdx) => {
+          hctx.fillStyle = col;
+          hctx.beginPath();
+          hctx.moveTo(0, h);
+          for (let x = 0; x <= w; x += 3) {
+            const nx = x / w;
+            const bell = Math.exp(-Math.pow((nx - (0.42 + cIdx * 0.08 + Math.sin(t + cIdx) * 0.04)) / 0.24, 2));
+            const barH = bell * (h * 0.78);
+            hctx.lineTo(x, h - barH);
+          }
+          hctx.lineTo(w, h);
+          hctx.closePath();
+          hctx.fill();
+        });
+      }
+
+      function animationLoop(now) {
+        const rawDt = (now - lastFrameTime) / 1000;
+        const dt = Math.min(rawDt, 0.05);
+        lastFrameTime = now;
+
+        // 1. Auto-Zoom 5-Second Timer
+        if (state.autoZoom) {
+          state.autoZoomCountdown -= dt;
+          if (state.autoZoomCountdown <= 0) {
+            state.autoZoomCountdown = 5.0;
+            const patterns = {
+              "1-2-5": [1.0, 2.0, 5.0, 1.0],
+              "1-3": [1.0, 3.0, 1.0],
+              "step": [1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 1.0]
+            };
+            const seq = patterns[state.autoZoomPattern] || patterns["1-2-5"];
+            state.autoZoomStepIdx = (state.autoZoomStepIdx + 1) % seq.length;
+            setTargetZoom(seq[state.autoZoomStepIdx]);
+          }
+          document.getElementById("autoZoomTimerText").textContent =
+            `Auto Zoom ${Math.max(0, state.autoZoomCountdown).toFixed(1)}d (${state.targetZoom.toFixed(1)}x)`;
+        }
+
+        // 2. iPhone-Style Logarithmic Exponential Zoom Smoothing
+        const logCurrent = Math.log(state.currentZoom);
+        const logTarget = Math.log(state.targetZoom);
+        const logDiff = logTarget - logCurrent;
+
+        if (Math.abs(logDiff) > 0.0001) {
+          const alpha = 1 - Math.exp(-state.zoomLambda * dt);
+          state.currentZoom = Math.exp(logCurrent + logDiff * alpha);
+
+          let visualScale = state.currentZoom;
+          if (state.videoTrack && state.hardwareZoomCaps) {
+            const minZ = state.hardwareZoomCaps.min || 1;
+            const maxZ = state.hardwareZoomCaps.max || 1;
+            const hwZ = Math.max(minZ, Math.min(maxZ, state.currentZoom));
+            if (Math.abs(hwZ - lastAppliedHwZoom) > 0.02) {
+              lastAppliedHwZoom = hwZ;
+              state.videoTrack.applyConstraints({ advanced: [{ zoom: hwZ }] }).catch(() => {});
+            }
+            visualScale = state.currentZoom / hwZ;
+          }
+
+          mediaTransformEl.style.transform = `translate3d(0, 0, 0) scale(${visualScale.toFixed(4)})`;
+        } else if (state.currentZoom !== state.targetZoom) {
+          state.currentZoom = state.targetZoom;
+          const visualScale = state.videoTrack && state.hardwareZoomCaps
+            ? state.currentZoom / Math.max(state.hardwareZoomCaps.min || 1, Math.min(state.hardwareZoomCaps.max || 1, state.currentZoom))
+            : state.currentZoom;
+          mediaTransformEl.style.transform = `translate3d(0, 0, 0) scale(${visualScale.toFixed(4)})`;
+        }
+
+        // 3. Periodic Histogram HUD Refresh
+        if (state.showHistogram && now - lastHistTime > 120) {
+          lastHistTime = now;
+          updateLiveHistogram();
+        }
+
+        requestAnimationFrame(animationLoop);
+      }
+
+      // ==========================================
+      // 10. ZOOM CONTROLS & INTERACTIVE VIEWFINDER TAP-TO-FOCUS
+      // ==========================================
+      let lastZoomBadgeText = "";
+      function setTargetZoom(val) {
+        const clamped = Math.max(1.0, Math.min(10.0, parseFloat(val)));
+        state.targetZoom = clamped;
+
+        const labelStr = `${clamped.toFixed(1)}x`;
+        if (labelStr !== lastZoomBadgeText) {
+          lastZoomBadgeText = labelStr;
+          document.querySelectorAll(".zoom-btn").forEach((btn) => {
+            const zVal = parseFloat(btn.dataset.zoom);
+            const isMatch =
+              (zVal === 1 && clamped < 1.65) ||
+              (zVal === 2 && clamped >= 1.65 && clamped < 3.6) ||
+              (zVal === 5 && clamped >= 3.6);
+            btn.classList.toggle("active", isMatch);
+            if (isMatch) {
+              btn.textContent = `${clamped.toFixed(clamped % 1 === 0 ? 0 : 1)}x`;
+            } else {
+              btn.textContent = `${zVal}`;
+            }
+          });
+          document.getElementById("fineZoomSlider").value = clamped;
+          document.getElementById("fineZoomValue").textContent = labelStr;
+
+          const focalMm = Math.round(24 * clamped);
+          document.getElementById("wmSpecsDisplay").textContent = `${state.resolution} ${state.fps}FPS | ${focalMm}mm f/1.6`;
+        }
+      }
+
+      document.querySelectorAll(".zoom-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          setTargetZoom(parseFloat(btn.dataset.zoom));
+        });
+      });
+
+      // Horizontal Drag Scrub on Zoom Pill
+      const zoomPillEl = document.getElementById("zoomPill");
+      let isScrubbingZoom = false;
+      let scrubStartX = 0;
+      let scrubStartZoom = 1.0;
+
+      zoomPillEl.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("#btnToggleZoomSlider")) return;
+        isScrubbingZoom = true;
+        scrubStartX = e.clientX;
+        scrubStartZoom = state.targetZoom;
+        zoomPillEl.setPointerCapture(e.pointerId);
+      });
+
+      zoomPillEl.addEventListener("pointermove", (e) => {
+        if (!isScrubbingZoom) return;
+        const deltaX = e.clientX - scrubStartX;
+        if (Math.abs(deltaX) > 3) {
+          setTargetZoom(scrubStartZoom * Math.exp(deltaX * 0.011));
+        }
+      });
+
+      zoomPillEl.addEventListener("pointerup", (e) => {
+        if (isScrubbingZoom) {
+          isScrubbingZoom = false;
+          try { zoomPillEl.releasePointerCapture(e.pointerId); } catch (err) {}
+        }
+      });
+
+      document.getElementById("btnToggleZoomSlider").addEventListener("click", () => {
+        document.getElementById("fineZoomBar").classList.toggle("visible");
+      });
+
+      document.getElementById("fineZoomSlider").addEventListener("input", (e) => {
+        setTargetZoom(e.target.value);
+      });
+
+      // Pinch-to-Zoom & Tap-to-Focus on Viewfinder
+      let initialPinchDist = null;
+      let initialPinchZoom = 1.0;
+      let focusHideTimeout = null;
+      const stageEl = document.getElementById("viewfinderStage");
+
+      stageEl.addEventListener("touchstart", (e) => {
+        if (e.touches.length === 2) {
+          initialPinchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          initialPinchZoom = state.targetZoom;
+        }
+      }, { passive: true });
+
+      stageEl.addEventListener("touchmove", (e) => {
+        if (e.touches.length === 2 && initialPinchDist) {
+          const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          setTargetZoom(initialPinchZoom * (dist / initialPinchDist));
+        }
+      }, { passive: true });
+
+      stageEl.addEventListener("touchend", () => {
+        initialPinchDist = null;
+      });
+
+      stageEl.addEventListener("click", (e) => {
+        const rect = stageEl.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        if (y < rect.height * 0.13 || y > rect.height * 0.72) return;
+
+        const reticle = document.getElementById("focusReticle");
+        reticle.style.left = `${x}px`;
+        reticle.style.top = `${y}px`;
+        reticle.classList.add("active");
+        clearTimeout(focusHideTimeout);
+        focusHideTimeout = setTimeout(() => reticle.classList.remove("active"), 2400);
+      });
+
+      // ==========================================
+      // 11. TOP BAR, QUICK TRAY & PRO MANUAL CONTROLS
+      // ==========================================
+      document.getElementById("btnFlash").addEventListener("click", () => {
+        const order = ["off", "on", "auto", "torch"];
+        state.flash = order[(order.indexOf(state.flash) + 1) % order.length];
+        updateFlashUI();
+        const labels = {
+          off: "Flash LED: Mati",
+          on: "Flash LED: Nyala Saat Jepret",
+          auto: "Flash LED: Otomatis",
+          torch: "Lampu Senter LED: Aktif"
+        };
+        showToast(labels[state.flash]);
+      });
+
+      document.querySelectorAll("#segFlashMode .seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.flash = btn.dataset.flash;
+          updateFlashUI();
+        });
+      });
+
+      function setLivePhotoState(enabled) {
+        state.livePhoto = enabled;
+        document.getElementById("chkLivePhoto").checked = enabled;
+        document.getElementById("btnLivePhoto").classList.toggle("active-gold", enabled);
+        document.getElementById("liveSlashLine").style.display = enabled ? "none" : "block";
+        showToast(enabled ? "Foto Live: Aktif" : "Foto Live: Nonaktif");
+      }
+
+      document.getElementById("btnLivePhoto").addEventListener("click", () => setLivePhotoState(!state.livePhoto));
+      document.getElementById("chkLivePhoto").addEventListener("change", (e) => setLivePhotoState(e.target.checked));
+
+      document.getElementById("btnQuickChevron").addEventListener("click", () => {
+        document.getElementById("btnQuickChevron").classList.toggle("open");
+        document.getElementById("quickTray").classList.toggle("open");
+      });
+
+      // Quick Tray Extra Pro Chips (Grid, Timer, Histogram, Waterpas)
+      document.getElementById("qcGrid").addEventListener("click", () => {
+        state.showGrid = !state.showGrid;
+        document.getElementById("qcGrid").classList.toggle("active", state.showGrid);
+        document.getElementById("compositionGrid").classList.toggle("visible", state.showGrid);
+        showToast(state.showGrid ? "Grid Komposisi 3x3: Aktif" : "Grid Komposisi: Mati");
+      });
+
+      document.getElementById("qcTimer").addEventListener("click", () => {
+        const cycle = [0, 3, 10];
+        state.timerSeconds = cycle[(cycle.indexOf(state.timerSeconds) + 1) % cycle.length];
+        document.getElementById("qcTimer").classList.toggle("active", state.timerSeconds > 0);
+        document.getElementById("qcTimerLabel").textContent = state.timerSeconds > 0 ? `Timer: ${state.timerSeconds}d` : "Timer: Off";
+        showToast(state.timerSeconds > 0 ? `Self-Timer: ${state.timerSeconds} Detik` : "Self-Timer: Mati");
+      });
+
+      document.getElementById("qcHistogram").addEventListener("click", () => {
+        state.showHistogram = !state.showHistogram;
+        document.getElementById("qcHistogram").classList.toggle("active", state.showHistogram);
+        document.getElementById("histogramHud").classList.toggle("visible", state.showHistogram);
+        showToast(state.showHistogram ? "Histogram RGB: Aktif" : "Histogram: Mati");
+      });
+
+      document.getElementById("qcLevel").addEventListener("click", () => {
+        state.showLevel = !state.showLevel;
+        document.getElementById("qcLevel").classList.toggle("active", state.showLevel);
+        document.getElementById("spiritLevel").classList.toggle("visible", state.showLevel);
+        showToast(state.showLevel ? "Waterpas Horizon: Aktif" : "Waterpas: Mati");
+      });
+
+      // Device Orientation for Spirit Level
+      window.addEventListener("deviceorientation", (e) => {
+        if (!state.showLevel || e.gamma === null) return;
+        const tilt = Math.max(-25, Math.min(25, e.gamma));
+        const bar = document.getElementById("levelBar");
+        bar.style.transform = `rotate(${tilt.toFixed(1)}deg)`;
+        bar.classList.toggle("leveled", Math.abs(tilt) < 2.2);
+      });
+
+      // Resolution & FPS Cycle Pill
+      document.getElementById("btnResFps").addEventListener("click", () => {
+        const resCycle = ["720p", "1080p", "4K", "8K"];
+        if (state.fps === 30) {
+          state.fps = 60;
+        } else {
+          state.fps = 30;
+          state.resolution = resCycle[(resCycle.indexOf(state.resolution) + 1) % resCycle.length];
+        }
+        syncResolutionUI();
+        showToast(`Kapasitas: ${state.resolution} • ${state.fps} FPS`);
+      });
+
+      function syncResolutionUI() {
+        document.getElementById("topResLabel").textContent = state.resolution;
+        document.getElementById("topFpsLabel").textContent = state.fps;
+        const focalMm = Math.round(24 * state.currentZoom);
+        document.getElementById("wmSpecsDisplay").textContent = `${state.resolution} ${state.fps}FPS | ${focalMm}mm f/1.6`;
+        document.querySelectorAll("#segResolution .seg-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.res === state.resolution);
+        });
+        updateCapacityEstimate();
+      }
+
+      // Camera Mode Selector Pill
+      document.querySelectorAll(".mode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (state.isRecording) return;
+          document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.mode = btn.dataset.mode;
+          appShell.className = `app-shell mode-${state.mode}`;
+          applyCameraColorProfile();
+          const modeNames = {
+            sinematik: "Mode Sinematik",
+            video: "Mode Video",
+            foto: "Mode Foto",
+            potret: "Mode Potret",
+            pano: "Mode Panorama",
+            pro: "Mode Pro Manual"
+          };
+          showToast(modeNames[state.mode]);
+        });
+      });
+
+      // Pro Manual Dials
+      document.querySelectorAll(".pro-dial-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".pro-dial-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.proDial = btn.dataset.prodial;
+          document.getElementById("proActiveLabel").textContent = state.proDial.toUpperCase();
+          document.getElementById("proManualSlider").value = state.proValues[state.proDial];
+        });
+      });
+
+      document.getElementById("proManualSlider").addEventListener("input", (e) => {
+        const val = parseInt(e.target.value, 10);
+        state.proValues[state.proDial] = val;
+        if (state.proDial === "iso") {
+          document.getElementById("proValIso").textContent = val === 0 ? "AUTO" : `${Math.round(50 + val * 31.5)}`;
+        } else if (state.proDial === "shutter") {
+          const speeds = ["1/4000", "1/2000", "1/1000", "1/500", "1/250", "1/125", "1/60", "1/30", "1/15", "1/4", "1s"];
+          document.getElementById("proValShutter").textContent = speeds[Math.min(speeds.length - 1, Math.floor((val / 100) * speeds.length))];
+        } else if (state.proDial === "ev") {
+          const ev = ((val - 50) / 25).toFixed(1);
+          document.getElementById("proValEv").textContent = ev > 0 ? `+${ev}` : ev;
+        } else if (state.proDial === "wb") {
+          const kelvin = Math.round(2800 + (val / 100) * 4800);
+          document.getElementById("proValWb").textContent = `${kelvin}K`;
+        }
+        applyCameraColorProfile();
+      });
+
+      document.getElementById("btnResetProManual").addEventListener("click", () => {
+        state.proValues = { iso: 0, shutter: 0, ev: 50, wb: 50 };
+        document.getElementById("proValIso").textContent = "AUTO";
+        document.getElementById("proValShutter").textContent = "1/125";
+        document.getElementById("proValEv").textContent = "0.0";
+        document.getElementById("proValWb").textContent = "5200K";
+        document.getElementById("proManualSlider").value = state.proValues[state.proDial];
+        applyCameraColorProfile();
+        showToast("Parameter Pro Manual: Auto");
+      });
+
+      document.getElementById("btnFlipCamera").addEventListener("click", () => {
+        state.facingMode = state.facingMode === "environment" ? "user" : "environment";
+        initCamera();
+      });
+
+      // ==========================================
+      // 12. CUSTOM SETTINGS & QUICK CHIPS
+      // ==========================================
+      function setAutoZoom(enabled) {
+        state.autoZoom = enabled;
+        state.autoZoomCountdown = 5.0;
+        document.getElementById("chkAutoZoom").checked = enabled;
+        document.getElementById("qcAutoZoom").classList.toggle("active", enabled);
+        document.getElementById("autoZoomHudPill").style.display = enabled ? "inline-flex" : "none";
+        showToast(enabled ? "Zoom Otomatis (5 Detik) Aktif" : "Zoom Otomatis Dimatikan");
+      }
+
+      document.getElementById("chkAutoZoom").addEventListener("change", (e) => setAutoZoom(e.target.checked));
+      document.getElementById("qcAutoZoom").addEventListener("click", () => setAutoZoom(!state.autoZoom));
+
+      document.querySelectorAll("#segAutoZoomPattern .seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#segAutoZoomPattern .seg-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.autoZoomPattern = btn.dataset.azpat;
+          state.autoZoomStepIdx = 0;
+        });
+      });
+
+      document.getElementById("rngZoomSmooth").addEventListener("input", (e) => {
+        state.zoomLambda = parseFloat(e.target.value);
+        const label = state.zoomLambda <= 6 ? "Sinematik Lambat" : state.zoomLambda <= 10 ? "Ultra Halus" : "Responsif";
+        document.getElementById("zoomSpeedVal").textContent = label;
+      });
+
+      function setLiquidGlass(enabled) {
+        state.liquidGlass = enabled;
+        document.getElementById("chkLiquidGlass").checked = enabled;
+        document.getElementById("qcLiquidGlass").classList.toggle("active", enabled);
+        document.body.classList.toggle("matte-mode", !enabled);
+        showToast(enabled ? "Liquid Glass UI: Aktif" : "Liquid Glass UI: Nonaktif");
+      }
+      document.getElementById("chkLiquidGlass").addEventListener("change", (e) => setLiquidGlass(e.target.checked));
+      document.getElementById("qcLiquidGlass").addEventListener("click", () => setLiquidGlass(!state.liquidGlass));
+
+      // Watermark HP & Wilayah
+      function updateWatermarkUI() {
+        const overlay = document.getElementById("liveWatermarkOverlay");
+        overlay.classList.toggle("visible", state.watermark);
+        document.getElementById("chkWatermark").checked = state.watermark;
+        document.getElementById("qcWatermark").classList.toggle("active", state.watermark);
+        document.getElementById("wmDeviceDisplay").textContent = state.deviceName.toUpperCase() || "EXTER SMOOTH ZOOM";
+        document.getElementById("wmRegionDisplay").textContent = state.regionName || "Indonesia";
+        document.getElementById("wmDateDisplay").textContent = new Date().toLocaleDateString("id-ID", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric"
+        });
+      }
+
+      document.getElementById("chkWatermark").addEventListener("change", (e) => {
+        state.watermark = e.target.checked;
+        updateWatermarkUI();
+        showToast(state.watermark ? "Watermark HP & Wilayah Aktif" : "Watermark HP Dimatikan");
+      });
+      document.getElementById("qcWatermark").addEventListener("click", () => {
+        state.watermark = !state.watermark;
+        updateWatermarkUI();
+        showToast(state.watermark ? "Watermark HP & Wilayah Aktif" : "Watermark HP Dimatikan");
+      });
+
+      document.querySelectorAll("#segWatermarkStyle .seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#segWatermarkStyle .seg-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.watermarkStyle = btn.dataset.wmstyle;
+        });
+      });
+
+      document.getElementById("inpDeviceName").addEventListener("input", (e) => {
+        state.deviceName = e.target.value;
+        updateWatermarkUI();
+      });
+      document.getElementById("inpRegionName").addEventListener("input", (e) => {
+        state.regionName = e.target.value;
+        updateWatermarkUI();
+      });
+
+      document.getElementById("btnDetectDevice").addEventListener("click", () => {
+        const ua = navigator.userAgent;
+        let detected = "Exter Pro Max 5G";
+        if (/iPhone/i.test(ua)) detected = "iPhone Pro • Exter Lens";
+        else if (/iPad/i.test(ua)) detected = "iPad Pro • Exter Lens";
+        else if (/Samsung|SM-/i.test(ua)) detected = "Galaxy Ultra • Exter Lens";
+        else if (/Android/i.test(ua)) detected = "Android Flagship • Exter Lens";
+        state.deviceName = detected;
+        document.getElementById("inpDeviceName").value = detected;
+        updateWatermarkUI();
+        showToast(`Perangkat Terdeteksi: ${detected}`);
+      });
+
+      document.getElementById("btnDetectLocation").addEventListener("click", () => {
+        if (!navigator.geolocation) {
+          showToast("GPS tidak didukung di browser ini");
+          return;
+        }
+        showToast("Mendeteksi koordinat wilayah...");
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const lat = pos.coords.latitude.toFixed(4);
+            const lon = pos.coords.longitude.toFixed(4);
+            state.regionName = `Wilayah GPS (${lat}, ${lon})`;
+            document.getElementById("inpRegionName").value = state.regionName;
+            updateWatermarkUI();
+            showToast("Lokasi GPS berhasil diperbarui");
+          },
+          () => {
+            state.regionName = "Cigadung, Brebes, Jawa Tengah";
+            document.getElementById("inpRegionName").value = state.regionName;
+            updateWatermarkUI();
+            showToast("Wilayah: Cigadung, Brebes, Jawa Tengah");
+          },
+          { timeout: 5000 }
+        );
+      });
+
+      function setAiPhoto(enabled) {
+        state.aiPhoto = enabled;
+        document.getElementById("chkAiPhoto").checked = enabled;
+        document.getElementById("qcAiPhoto").classList.toggle("active", enabled);
+        document.getElementById("aiHudPill").style.display = enabled ? "inline-flex" : "none";
+        applyCameraColorProfile();
+        showToast(enabled ? "AI Photo Diaktifkan" : "AI Photo Dimatikan");
+      }
+      document.getElementById("chkAiPhoto").addEventListener("change", (e) => setAiPhoto(e.target.checked));
+      document.getElementById("qcAiPhoto").addEventListener("click", () => setAiPhoto(!state.aiPhoto));
+
+      function updateCapacityEstimate() {
+        const resMultiplier = { "720p": 1.2, "1080p": 2.8, "4K": 6.8, "8K": 18.5 }[state.resolution] || 6.8;
+        const estMb = (resMultiplier * (state.capacity / 100)).toFixed(1);
+        document.getElementById("capacityValText").textContent = `${state.capacity}% (~${estMb} MB)`;
+      }
+
+      document.querySelectorAll("#segResolution .seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.resolution = btn.dataset.res;
+          syncResolutionUI();
+        });
+      });
+
+      document.querySelectorAll("#segAspect .seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#segAspect .seg-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.aspect = btn.dataset.aspect;
+          const topM = document.getElementById("maskTop");
+          const botM = document.getElementById("maskBottom");
+          if (state.aspect === "full") {
+            topM.style.height = "0";
+            botM.style.height = "0";
+          } else if (state.aspect === "4:3") {
+            topM.style.height = "12%";
+            botM.style.height = "26%";
+          } else if (state.aspect === "16:9") {
+            topM.style.height = "18%";
+            botM.style.height = "30%";
+          } else if (state.aspect === "1:1") {
+            topM.style.height = "19%";
+            botM.style.height = "33%";
+          }
+        });
+      });
+
+      document.getElementById("rngCapacity").addEventListener("input", (e) => {
+        state.capacity = parseInt(e.target.value, 10);
+        updateCapacityEstimate();
+      });
+
+      document.getElementById("rngClarity").addEventListener("input", (e) => {
+        state.clarity = parseInt(e.target.value, 10);
+        document.getElementById("clarityValText").textContent = state.clarity === 0 ? "0% (Normal)" : `${state.clarity}%`;
+        applyCameraColorProfile();
+      });
+
+      // ==========================================
+      // 13. INTERACTIVE TONE CURVE EDITOR
+      // ==========================================
+      const curveCanvas = document.getElementById("toneCurveCanvas");
+      const curveCtx = curveCanvas.getContext("2d");
+      let draggingPointIdx = -1;
+
+      function renderToneCurveCanvas() {
+        const w = curveCanvas.width;
+        const h = curveCanvas.height;
+        curveCtx.clearRect(0, 0, w, h);
+
+        curveCtx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+        curveCtx.lineWidth = 1;
+        for (let i = 1; i < 4; i++) {
+          curveCtx.beginPath();
+          curveCtx.moveTo((w / 4) * i, 0);
+          curveCtx.lineTo((w / 4) * i, h);
+          curveCtx.stroke();
+
+          curveCtx.beginPath();
+          curveCtx.moveTo(0, (h / 4) * i);
+          curveCtx.lineTo(w, (h / 4) * i);
+          curveCtx.stroke();
+        }
+
+        curveCtx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+        curveCtx.setLineDash([4, 4]);
+        curveCtx.beginPath();
+        curveCtx.moveTo(0, h);
+        curveCtx.lineTo(w, 0);
+        curveCtx.stroke();
+        curveCtx.setLineDash([]);
+
+        const pts = state.curves[state.curveChannel];
+        const chColors = { rgb: "#ffffff", r: "#ff6b6b", g: "#51cf66", b: "#339af0" };
+        curveCtx.strokeStyle = chColors[state.curveChannel] || "#ffffff";
+        curveCtx.lineWidth = 2.5;
+        curveCtx.beginPath();
+        for (let px = 0; px <= w; px += 2) {
+          const nx = px / w;
+          const ny = evaluateSpline(pts, nx);
+          const py = h - ny * h;
+          if (px === 0) curveCtx.moveTo(px, py);
+          else curveCtx.lineTo(px, py);
+        }
+        curveCtx.stroke();
+
+        pts.forEach((pt, idx) => {
+          const cx = pt.x * w;
+          const cy = h - pt.y * h;
+          curveCtx.fillStyle = idx === draggingPointIdx ? "#ffd43b" : "#ffffff";
+          curveCtx.beginPath();
+          curveCtx.arc(cx, cy, 6.5, 0, Math.PI * 2);
+          curveCtx.fill();
+          curveCtx.strokeStyle = "#0b0e17";
+          curveCtx.lineWidth = 2;
+          curveCtx.stroke();
+        });
+      }
+
+      function getCurvePointerPos(e) {
+        const rect = curveCanvas.getBoundingClientRect();
+        const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const y = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
+        return { x, y };
+      }
+
+      curveCanvas.addEventListener("pointerdown", (e) => {
+        const pos = getCurvePointerPos(e);
+        const pts = state.curves[state.curveChannel];
+        let nearest = -1;
+        let minDist = 0.09;
+        pts.forEach((p, idx) => {
+          const d = Math.hypot(p.x - pos.x, p.y - pos.y);
+          if (d < minDist) {
+            minDist = d;
+            nearest = idx;
+          }
+        });
+        draggingPointIdx = nearest;
+        renderToneCurveCanvas();
+      });
+
+      curveCanvas.addEventListener("pointermove", (e) => {
+        if (draggingPointIdx === -1) return;
+        const pos = getCurvePointerPos(e);
+        const pts = state.curves[state.curveChannel];
+        if (draggingPointIdx === 0) {
+          pts[0].y = pos.y;
+        } else if (draggingPointIdx === pts.length - 1) {
+          pts[pts.length - 1].y = pos.y;
+        } else {
+          const minX = pts[draggingPointIdx - 1].x + 0.04;
+          const maxX = pts[draggingPointIdx + 1].x - 0.04;
+          pts[draggingPointIdx].x = Math.max(minX, Math.min(maxX, pos.x));
+          pts[draggingPointIdx].y = pos.y;
+        }
+        renderToneCurveCanvas();
+        applyCameraColorProfile();
+      });
+
+      window.addEventListener("pointerup", () => {
+        if (draggingPointIdx !== -1) {
+          draggingPointIdx = -1;
+          renderToneCurveCanvas();
+        }
+      });
+
+      document.querySelectorAll("#segCurveChannel .seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#segCurveChannel .seg-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.curveChannel = btn.dataset.ch;
+          renderToneCurveCanvas();
+        });
+      });
+
+      document.querySelectorAll("#segCurvePresets .seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#segCurvePresets .seg-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const preset = btn.dataset.cpreset;
+          if (preset === "linear") {
+            state.curves.rgb = [{ x: 0, y: 0 }, { x: 0.25, y: 0.25 }, { x: 0.5, y: 0.5 }, { x: 0.75, y: 0.75 }, { x: 1, y: 1 }];
+          } else if (preset === "scurve") {
+            state.curves.rgb = [{ x: 0, y: 0 }, { x: 0.25, y: 0.20 }, { x: 0.5, y: 0.51 }, { x: 0.75, y: 0.80 }, { x: 1, y: 1 }];
+          } else if (preset === "matte") {
+            state.curves.rgb = [{ x: 0, y: 0.06 }, { x: 0.25, y: 0.26 }, { x: 0.5, y: 0.5 }, { x: 0.75, y: 0.74 }, { x: 1, y: 0.94 }];
+          } else if (preset === "punchy") {
+            state.curves.rgb = [{ x: 0, y: 0 }, { x: 0.25, y: 0.18 }, { x: 0.5, y: 0.52 }, { x: 0.75, y: 0.83 }, { x: 1, y: 1 }];
+          }
+          renderToneCurveCanvas();
+          applyCameraColorProfile();
+        });
+      });
+
+      document.getElementById("btnResetCurve").addEventListener("click", () => {
+        state.curves.rgb = [{ x: 0, y: 0 }, { x: 0.25, y: 0.25 }, { x: 0.5, y: 0.5 }, { x: 0.75, y: 0.75 }, { x: 1, y: 1 }];
+        state.curves.r = [{ x: 0, y: 0 }, { x: 0.5, y: 0.5 }, { x: 1, y: 1 }];
+        state.curves.g = [{ x: 0, y: 0 }, { x: 0.5, y: 0.5 }, { x: 1, y: 1 }];
+        state.curves.b = [{ x: 0, y: 0 }, { x: 0.5, y: 0.5 }, { x: 1, y: 1 }];
+        renderToneCurveCanvas();
+        applyCameraColorProfile();
+        showToast("Kurva warna direset ke Normal");
+      });
+
+      // ==========================================
+      // 14. LUT SELECTION & .CUBE IMPORTER
+      // ==========================================
+      function renderLutGrid() {
+        const grid = document.getElementById("lutGrid");
+        grid.innerHTML = "";
+        builtInLuts.forEach((lut) => {
+          const card = document.createElement("div");
+          card.className = `lut-card ${state.activeLutId === lut.id ? "active" : ""}`;
+          card.innerHTML = `
+            <div class="lut-swatch" style="background:${lut.swatch};"></div>
+            <div class="lut-name">${lut.name}</div>
+          `;
+          card.addEventListener("click", () => {
+            state.activeLutId = lut.id;
+            renderLutGrid();
+            applyCameraColorProfile();
+            showToast(`LUT: ${lut.name}`);
+          });
+          grid.appendChild(card);
+        });
+      }
+
+      document.getElementById("rngLutIntensity").addEventListener("input", (e) => {
+        state.lutIntensity = parseInt(e.target.value, 10) / 100;
+        document.getElementById("lutIntensityVal").textContent = `${e.target.value}%`;
+        applyCameraColorProfile();
+      });
+
+      document.getElementById("inputCubeFile").addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const lines = ev.target.result.split(/\r?\n/);
+          let rSum = 0, gSum = 0, bSum = 0, count = 0;
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith("#") || /^[A-Z_]+/.test(trimmed)) continue;
+            const parts = trimmed.split(/\s+/).map(Number);
+            if (parts.length === 3 && !parts.some(isNaN)) {
+              rSum += parts[0];
+              gSum += parts[1];
+              bSum += parts[2];
+              count++;
+            }
+          }
+          const cleanName = file.name.replace(/\.[^/.]+$/, "");
+          let hueShift = 0;
+          let swatchColor = "#4dabf7";
+          if (count > 0) {
+            const avgR = rSum / count;
+            const avgG = gSum / count;
+            const avgB = bSum / count;
+            hueShift = (avgR - avgB) * 16;
+            swatchColor = `rgb(${Math.round(avgR * 255)}, ${Math.round(avgG * 255)}, ${Math.round(avgB * 255)})`;
+          }
+          const newId = "custom_" + Date.now();
+          builtInLuts.push({
+            id: newId,
+            name: cleanName.slice(0, 18),
+            swatch: `linear-gradient(135deg, ${swatchColor}, #ffffff)`,
+            filter: { contrast: 1.07, saturate: 1.12, brightness: 1.01, sepia: 0.04, hue: hueShift }
+          });
+          state.activeLutId = newId;
+          renderLutGrid();
+          applyCameraColorProfile();
+          showToast(`LUT "${cleanName}" berhasil ditambahkan!`);
+        };
+        reader.readAsText(file);
+      });
+
+      // ==========================================
+      // 15. SETTINGS DRAWER NAVIGATION
+      // ==========================================
+      document.getElementById("btnOpenSettings").addEventListener("click", () => {
+        document.getElementById("settingsBackdrop").classList.add("open");
+        renderToneCurveCanvas();
+      });
+
+      document.getElementById("btnCloseSettings").addEventListener("click", () => {
+        document.getElementById("settingsBackdrop").classList.remove("open");
+      });
+
+      document.getElementById("settingsBackdrop").addEventListener("click", (e) => {
+        if (e.target.id === "settingsBackdrop") {
+          document.getElementById("settingsBackdrop").classList.remove("open");
+        }
+      });
+
+      document.querySelectorAll(".stab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".stab-btn").forEach((b) => b.classList.remove("active"));
+          document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
+          btn.classList.add("active");
+          document.getElementById(btn.dataset.tab).classList.add("active");
+          if (btn.dataset.tab === "tab-kurva") {
+            renderToneCurveCanvas();
+          }
+        });
+      });
+
+      // ==========================================
+      // 16. HIGH-RES PHOTO, WATERMARK & LIVE PHOTO CAPTURE
+      // ==========================================
+      function captureCurrentSnapshot() {
+        const outW = 1080;
+        const frameH = state.watermark && state.watermarkStyle === "classic" ? 160 : 0;
+        const outH = 1920 + frameH;
+        const snapCanvas = document.createElement("canvas");
+        snapCanvas.width = outW;
+        snapCanvas.height = outH;
+        const sctx = snapCanvas.getContext("2d");
+
+        sctx.save();
+        sctx.filter = mediaTransformEl.style.filter || "none";
+
+        const z = state.currentZoom;
+        const drawW = outW * z;
+        const drawH = 1920 * z;
+        sctx.translate((outW - drawW) / 2, (1920 - drawH) / 2);
+        sctx.scale(z, z);
+
+        if (state.facingMode === "user" && state.hasRealCamera) {
+          sctx.translate(outW, 0);
+          sctx.scale(-1, 1);
+        }
+
+        if (state.hasRealCamera && videoEl.readyState >= 2) {
+          const vw = videoEl.videoWidth || outW;
+          const vh = videoEl.videoHeight || 1920;
+          const scale = Math.max(outW / vw, 1920 / vh);
+          const sw = vw * scale;
+          const sh = vh * scale;
+          sctx.drawImage(videoEl, (outW - sw) / 2, (1920 - sh) / 2, sw, sh);
+        } else {
+          const sky = sctx.createLinearGradient(0, 0, 0, 1920);
+          sky.addColorStop(0.0, "#1b3686");
+          sky.addColorStop(0.32, "#3454b4");
+          sky.addColorStop(0.56, "#6e5c9f");
+          sky.addColorStop(0.75, "#da6d44");
+          sky.addColorStop(0.91, "#ff9f2d");
+          sky.addColorStop(1.0, "#ffd452");
+          sctx.fillStyle = sky;
+          sctx.fillRect(0, 0, outW, 1920);
+        }
+        sctx.restore();
+
+        // Bake Watermark HP & Wilayah if enabled
+        if (state.watermark) {
+          const focalMm = Math.round(24 * state.currentZoom);
+          const specText = `${state.resolution} ${state.fps}FPS • ${focalMm}mm f/1.6 • ${state.currentZoom.toFixed(1)}x`;
+          const dateText = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+
+          if (state.watermarkStyle === "classic") {
+            sctx.fillStyle = "#ffffff";
+            sctx.fillRect(0, 1920, outW, frameH);
+            sctx.font = "bold 32px -apple-system, sans-serif";
+            sctx.fillStyle = "#111522";
+            sctx.fillText(state.deviceName.toUpperCase(), 44, 1986);
+
+            sctx.font = "22px -apple-system, sans-serif";
+            sctx.fillStyle = "#495057";
+            sctx.fillText(state.regionName, 44, 2028);
+
+            sctx.textAlign = "right";
+            sctx.font = "bold 24px -apple-system, sans-serif";
+            sctx.fillStyle = "#111522";
+            sctx.fillText(specText, outW - 44, 1986);
+            sctx.font = "21px -apple-system, sans-serif";
+            sctx.fillStyle = "#495057";
+            sctx.fillText(dateText, outW - 44, 2028);
+            sctx.textAlign = "left";
+          } else if (state.watermarkStyle === "minimal") {
+            sctx.font = "bold 26px -apple-system, sans-serif";
+            sctx.fillStyle = "rgba(255,255,255,0.92)";
+            sctx.shadowColor = "rgba(0,0,0,0.75)";
+            sctx.shadowBlur = 8;
+            sctx.fillText(`${state.deviceName} • ${state.regionName}`, 44, 1865);
+            sctx.shadowBlur = 0;
+          } else {
+            const pad = 44;
+            const boxH = 112;
+            const y = 1920 - boxH - pad;
+            sctx.fillStyle = "rgba(0, 0, 0, 0.58)";
+            sctx.fillRect(pad, y, outW - pad * 2, boxH);
+
+            sctx.fillStyle = "#ffffff";
+            sctx.fillRect(pad, y, 7, boxH);
+
+            sctx.font = "bold 28px -apple-system, sans-serif";
+            sctx.fillStyle = "#ffffff";
+            sctx.fillText(state.deviceName.toUpperCase(), pad + 28, y + 46);
+
+            sctx.font = "22px -apple-system, sans-serif";
+            sctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+            sctx.fillText(state.regionName, pad + 28, y + 84);
+
+            sctx.textAlign = "right";
+            sctx.fillText(specText, outW - pad - 24, y + 46);
+            sctx.fillText(dateText, outW - pad - 24, y + 84);
+            sctx.textAlign = "left";
+          }
+        }
+
+        const quality = Math.max(0.25, state.capacity / 100);
+        return snapCanvas.toDataURL("image/jpeg", quality);
+      }
+
+      function updateGalleryThumbnail() {
+        const count = state.capturedMedia.length;
+        document.getElementById("galleryCountBadge").textContent = count;
+        if (count > 0) {
+          const latest = state.capturedMedia[count - 1];
+          document.getElementById("lastThumbImg").src = latest.thumbUrl || latest.dataUrl;
+        }
+      }
+
+      // Video Recording
+      let mediaRecorder = null;
+      let recordedChunks = [];
+      let recInterval = null;
+
+      function toggleVideoRecording() {
+        if (!state.isRecording) {
+          if (!currentStream) {
+            showToast("Kamera fisik dibutuhkan untuk merekam video");
+            return;
+          }
+          try {
+            recordedChunks = [];
+            mediaRecorder = new MediaRecorder(currentStream);
+            mediaRecorder.ondataavailable = (e) => {
+              if (e.data.size > 0) recordedChunks.push(e.data);
+            };
+            mediaRecorder.onstop = () => {
+              const blob = new Blob(recordedChunks, { type: "video/webm" });
+              const videoUrl = URL.createObjectURL(blob);
+              const thumbUrl = captureCurrentSnapshot();
+              state.capturedMedia.push({
+                type: "video",
+                dataUrl: videoUrl,
+                thumbUrl,
+                meta: {
+                  device: state.deviceName,
+                  region: state.regionName,
+                  lens: `${Math.round(24 * state.currentZoom)}mm`,
+                  zoom: `${state.currentZoom.toFixed(1)}x`,
+                  iso: "VIDEO",
+                  res: `${state.resolution} ${state.fps}FPS`
+                }
+              });
+              updateGalleryThumbnail();
+              showToast("Video Tersimpan ke Galeri");
+            };
+            mediaRecorder.start();
+            state.isRecording = true;
+            state.recSeconds = 0;
+            appShell.classList.add("is-recording");
+            document.getElementById("recHudPill").style.display = "inline-flex";
+            playShutterSound("video");
+
+            recInterval = setInterval(() => {
+              state.recSeconds++;
+              const mins = String(Math.floor(state.recSeconds / 60)).padStart(2, "0");
+              const secs = String(state.recSeconds % 60).padStart(2, "0");
+              document.getElementById("recTimerText").textContent = `REC ${mins}:${secs}`;
+            }, 1000);
+          } catch (err) {
+            showToast("Perekaman video tidak didukung");
+          }
+        } else {
+          state.isRecording = false;
+          appShell.classList.remove("is-recording");
+          document.getElementById("recHudPill").style.display = "none";
+          clearInterval(recInterval);
+          if (mediaRecorder && mediaRecorder.state !== "inactive") {
+            mediaRecorder.stop();
+          }
+          playShutterSound("video");
+        }
+      }
+
+      function performPhotoCapture() {
+        executeCaptureWithFlash(() => {
+          playShutterSound("photo");
+          const dataUrl = captureCurrentSnapshot();
+          const resMultiplier = { "720p": 1.2, "1080p": 2.8, "4K": 6.8, "8K": 18.5 }[state.resolution] || 6.8;
+          const estMb = (resMultiplier * (state.capacity / 100)).toFixed(1);
+
+          const mediaEntry = {
+            type: state.livePhoto ? "live" : "photo",
+            dataUrl,
+            thumbUrl: dataUrl,
+            liveVideoUrl: null,
+            meta: {
+              device: state.deviceName,
+              region: state.regionName,
+              lens: `${Math.round(24 * state.currentZoom)}mm`,
+              zoom: `${state.currentZoom.toFixed(1)}x`,
+              iso: state.mode === "pro" ? document.getElementById("proValIso").textContent : "AUTO",
+              res: `${state.resolution} • ${estMb} MB`
+            }
+          };
+
+          if (state.livePhoto && currentStream) {
+            try {
+              const liveChunks = [];
+              const liveRec = new MediaRecorder(currentStream);
+              liveRec.ondataavailable = (e) => {
+                if (e.data.size > 0) liveChunks.push(e.data);
+              };
+              liveRec.onstop = () => {
+                const blob = new Blob(liveChunks, { type: "video/webm" });
+                mediaEntry.liveVideoUrl = URL.createObjectURL(blob);
+              };
+              liveRec.start();
+              setTimeout(() => {
+                if (liveRec.state !== "inactive") liveRec.stop();
+              }, 1500);
+            } catch (e) {}
+          }
+
+          state.capturedMedia.push(mediaEntry);
+          updateGalleryThumbnail();
+          showToast(state.livePhoto ? "Foto Live Tersimpan!" : "Foto Tersimpan ke Galeri");
+        });
+      }
+
+      let isTimerRunning = false;
+      document.getElementById("btnShutter").addEventListener("click", () => {
+        if (isTimerRunning) return;
+        if (state.mode === "video" || state.mode === "sinematik") {
+          toggleVideoRecording();
+          return;
+        }
+
+        if (state.timerSeconds > 0) {
+          isTimerRunning = true;
+          let left = state.timerSeconds;
+          const overlay = document.getElementById("timerCountdownOverlay");
+          overlay.textContent = left;
+          overlay.classList.add("active");
+          const tInt = setInterval(() => {
+            left--;
+            if (left <= 0) {
+              clearInterval(tInt);
+              overlay.classList.remove("active");
+              isTimerRunning = false;
+              performPhotoCapture();
+            } else {
+              overlay.textContent = left;
+            }
+          }, 1000);
+        } else {
+          performPhotoCapture();
+        }
+      });
+
+      // ==========================================
+      // 17. GALLERY, EXIF METADATA & LIVE PHOTO VIEWER
+      // ==========================================
+      function renderGalleryItem(index) {
+        if (state.capturedMedia.length === 0) return;
+        state.galleryIndex = (index + state.capturedMedia.length) % state.capturedMedia.length;
+        const item = state.capturedMedia[state.galleryIndex];
+
+        document.getElementById("galleryItemCounter").textContent =
+          `${state.galleryIndex + 1} / ${state.capturedMedia.length}`;
+        document.getElementById("galMetaDevice").textContent = item.meta.device;
+        document.getElementById("galMetaRegion").textContent = item.meta.region;
+        document.getElementById("exifLens").textContent = item.meta.lens;
+        document.getElementById("exifZoom").textContent = item.meta.zoom;
+        document.getElementById("exifIso").textContent = item.meta.iso;
+        document.getElementById("exifSize").textContent = item.meta.res;
+
+        const imgEl = document.getElementById("galleryPreviewImg");
+        const vidEl = document.getElementById("galleryPreviewVideo");
+        const liveBadge = document.getElementById("galleryLiveBadge");
+        const playLiveBtn = document.getElementById("btnPlayLiveMotion");
+
+        if (item.type === "video") {
+          imgEl.style.display = "none";
+          vidEl.style.display = "block";
+          vidEl.src = item.dataUrl;
+          liveBadge.classList.remove("visible");
+          playLiveBtn.style.display = "none";
+        } else {
+          vidEl.pause();
+          vidEl.style.display = "none";
+          imgEl.style.display = "block";
+          imgEl.src = item.dataUrl;
+
+          const isLive = item.type === "live";
+          liveBadge.classList.toggle("visible", isLive);
+          playLiveBtn.style.display = isLive && item.liveVideoUrl ? "inline-block" : "none";
+        }
+      }
+
+      document.getElementById("btnOpenGallery").addEventListener("click", () => {
+        if (state.capturedMedia.length === 0) {
+          showToast("Belum ada foto yang diambil");
+          return;
+        }
+        document.getElementById("galleryModal").classList.add("open");
+        renderGalleryItem(state.capturedMedia.length - 1);
+      });
+
+      document.getElementById("btnCloseGallery").addEventListener("click", () => {
+        document.getElementById("galleryPreviewVideo").pause();
+        document.getElementById("galleryModal").classList.remove("open");
+      });
+
+      document.getElementById("btnPrevPhoto").addEventListener("click", () => {
+        renderGalleryItem(state.galleryIndex - 1);
+      });
+
+      document.getElementById("btnPlayLiveMotion").addEventListener("click", () => {
+        const item = state.capturedMedia[state.galleryIndex];
+        if (!item || !item.liveVideoUrl) return;
+        const imgEl = document.getElementById("galleryPreviewImg");
+        const vidEl = document.getElementById("galleryPreviewVideo");
+        imgEl.style.display = "none";
+        vidEl.style.display = "block";
+        vidEl.src = item.liveVideoUrl;
+        vidEl.play();
+      });
+
+      document.getElementById("btnDownloadMedia").addEventListener("click", () => {
+        const item = state.capturedMedia[state.galleryIndex];
+        if (!item) return;
+        const a = document.createElement("a");
+        a.href = item.dataUrl;
+        a.download = `ExterSmoothZoom_${Date.now()}.${item.type === "video" ? "webm" : "jpg"}`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast("Mengunduh media...");
+      });
+
+      // ==========================================
+      // 18. BOOTSTRAP ON WINDOW LOAD
+      // ==========================================
+      window.addEventListener("load", () => {
+        renderLutGrid();
+        renderToneCurveCanvas();
+        applyCameraColorProfile();
+        updateWatermarkUI();
+        syncResolutionUI();
+        updateFlashUI();
+        initCamera();
+
+        document.getElementById("lastThumbImg").src = captureCurrentSnapshot();
+        requestAnimationFrame(animationLoop);
+      });
+    })();
+  </script>
+</body>
+</html>
